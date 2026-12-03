@@ -5,6 +5,10 @@ import Darwin
 
 typealias AgentReply=(Result<[String:Any],Error>)->Void
 let agentTextExtensions:Set<String>=["tex","bib","sty","cls","txt","md","m","csv"]
+/// What an agent may open in its default app: documents, images and text sources. Never types
+/// macOS runs or launches when opened (.terminal, .command, .app, .workflow, .fileloc, …), which a
+/// downloaded project could contain.
+let agentOpenableExtensions:Set<String>=agentTextExtensions.union(["pdf","png","jpg","jpeg"])
 func agentDigest(_ text:String)->String {SHA256.hash(data:Data(text.utf8)).map{String(format:"%02x",$0)}.joined()}
 
 extension AppController {
@@ -90,6 +94,7 @@ extension AppController {
     }
     func agentBuild(expires:Double,done:@escaping AgentReply)throws {
         try agentSafeSave();guard main != nil else{throw AgentError("NO_MAIN","Choose a main TeX document first")}
+        if let project=project {do {_=try projectBuildsFolder(in:project)} catch {throw AgentError("UNSAFE_BUILD_FOLDER",error.localizedDescription)}}
         let token=session,expected=revision
         requestBuild();agentWaitBuild(session:token,revision:expected,expires:expires,done:done)
     }
@@ -129,13 +134,24 @@ extension AppController {
                 let path=try string("path");guard path.hasPrefix("/") else{throw AgentError("INVALID_ARGUMENT","Project path must be absolute")}
                 let url=URL(fileURLWithPath:path);var directory:ObjCBool=false
                 guard fm.fileExists(atPath:path,isDirectory:&directory),directory.boolValue || url.pathExtension.lowercased() == "tex" else{throw AgentError("NOT_FOUND","Choose an existing project directory or .tex file")}
-                try agentSafeSave();try migrateProjectStorage(in:directory.boolValue ? url : url.deletingLastPathComponent());openProject(url);done(.success(agentState()))
+                let root=directory.boolValue ? url : url.deletingLastPathComponent()
+                guard !agentForbiddenProjectRoot(root) else{throw AgentError("FOLDER_NOT_ALLOWED","Agents can't open this folder as a project (a system, home, Library or hidden folder). Ask the user to open it in Workbench.")}
+                let open={[self] in
+                    do {try agentSafeSave();try migrateProjectStorage(in:root);openProject(url,byAgent:true);done(.success(agentState()))}
+                    catch {done(.failure(error))}
+                }
+                if isTrustedProject(root) {open();return}
+                askToOpenForAgent(root){[self] allowed in
+                    guard allowed else{done(.failure(AgentError("USER_DECLINED","The user didn't allow opening this folder. Ask them to open it in Workbench themselves.")));return}
+                    trustProject(root);open()
+                }
             case "create_project":
                 let path=try string("path"),url=URL(fileURLWithPath:path)
                 guard path.hasPrefix("/"),!fm.fileExists(atPath:path) else{throw AgentError("ALREADY_EXISTS","Use a new absolute project folder path")}
+                guard !agentForbiddenProjectRoot(url) else{throw AgentError("FOLDER_NOT_ALLOWED","Agents can't create a project in a system, Library or hidden folder.")}
                 try agentSafeSave();try fm.createDirectory(at:url,withIntermediateDirectories:true)
                 try AppController.starter.write(to:url.appendingPathComponent("main.tex"),atomically:true,encoding:.utf8)
-                openProject(url);done(.success(agentState()))
+                trustProject(url);openProject(url,byAgent:true);done(.success(agentState()))
             case "list_files":
                 refreshFiles();done(.success(["files":try files.map{file -> [String:Any] in
                     let attrs=try fm.attributesOfItem(atPath:file.path)
@@ -217,7 +233,9 @@ extension AppController {
                 }
                 done(.success(agentState()))
             case "reveal_file":let file=try agentProjectFile(try string("path"));NSWorkspace.shared.activateFileViewerSelecting([file]);done(.success(["path":file.path]))
-            case "open_external":let file=try agentProjectFile(try string("path"));guard NSWorkspace.shared.open(file) else{throw AgentError("OPEN_FAILED","Could not open file in its default application")};done(.success(["path":file.path]))
+            case "open_external":let file=try agentProjectFile(try string("path"))
+                guard agentOpenableExtensions.contains(file.pathExtension.lowercased()) else{throw AgentError("UNSAFE_FILE_TYPE","Agents can open only PDFs, images and text sources in their default app; .\(file.pathExtension) files could run code. Ask the user to open it.")}
+                guard NSWorkspace.shared.open(file) else{throw AgentError("OPEN_FAILED","Could not open file in its default application")};done(.success(["path":file.path]))
             case "get_pdf_text":
                 guard let doc=viewingFile == nil ? pdf.document : lastGoodPDF.flatMap({PDFDocument(url:$0)}) else{throw AgentError("NO_PDF","Compile a document first")}
                 if let page=args["page"] as? Int {
@@ -238,5 +256,42 @@ extension AppController {
             default:throw AgentError("UNKNOWN_METHOD","Unknown Workbench method: \(method)")
             }
         } catch {done(.failure(error))}
+    }
+}
+
+extension AppController {
+    /// Folders the user opened in Workbench, or allowed an agent to open. Agents open these
+    /// without asking; any other folder needs the user's OK first (askToOpenForAgent).
+    func isTrustedProject(_ root:URL)->Bool {(prefs.stringArray(forKey:"trustedProjects") ?? []).contains(Sandbox.real(root))}
+    func trustProject(_ root:URL) {
+        let path=Sandbox.real(root)
+        prefs.set(Array(([path]+(prefs.stringArray(forKey:"trustedProjects") ?? []).filter{$0 != path}).prefix(200)),forKey:"trustedProjects")
+    }
+    /// Folders an agent may never open or create a project in, even with the user's OK: the disk
+    /// root, the home folder and the folders above it, system folders, hidden folders in the home
+    /// folder (~/.ssh, ~/.config) and ~/Library, except its cloud-synced folders (iCloud Drive,
+    /// Dropbox and the like). The user can still open any of them in Workbench.
+    func agentForbiddenProjectRoot(_ root:URL)->Bool {
+        let path=Sandbox.real(root),home=Sandbox.real(URL(fileURLWithPath:NSHomeDirectory(),isDirectory:true))
+        if path == "/" || (home+"/").hasPrefix(path+"/") {return true}
+        for system in ["/System","/Library","/Applications","/usr","/bin","/sbin","/private/etc","/private/var/db","/private/var/root","/cores","/dev"]
+        where path == system || path.hasPrefix(system+"/") {return true}
+        if path == "/Volumes" || path == "/private" || path == "/private/var" {return true}
+        guard path.hasPrefix(home+"/") else{return false}
+        let parts=path.dropFirst(home.count+1).split(separator:"/").map(String.init)
+        if parts.first?.hasPrefix(".") == true {return true}
+        if parts.first == "Library" {return !(parts.count>2 && ["Mobile Documents","CloudStorage"].contains(parts[1]))}
+        return false
+    }
+    /// Asks the user, in a sheet whose default button declines, whether an agent may open a
+    /// folder they haven't opened in Workbench.
+    func askToOpenForAgent(_ root:URL,_ answer:@escaping (Bool)->Void) {
+        if let agentProjectApproval {agentProjectApproval(root,answer);return}
+        let alert=NSAlert()
+        alert.messageText="Let an agent open “\(root.lastPathComponent)”?"
+        alert.informativeText="An AI agent connected to Workbench wants to open \(root.path) as a project. It could then read the text files and PDFs in that folder, and Workbench would compile it. Allow this only if you asked the agent to work on this folder."
+        alert.addButton(withTitle:"Don't Open");alert.addButton(withTitle:"Open Project")
+        NSApp.activate(ignoringOtherApps:true);window.makeKeyAndOrderFront(nil)
+        alert.beginSheetModal(for:window){answer($0 == .alertSecondButtonReturn)}
     }
 }

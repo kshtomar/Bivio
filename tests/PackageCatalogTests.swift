@@ -17,6 +17,9 @@ func runPackageCatalogTests(_ t: TestReport) throws {
     try require(catalog.search("coloured boxes").contains{$0.package.n == "tcolorbox"},"Search by description failed")
     try require(catalog.search("",topic:"maths").allSatisfy{$0.package.t.contains("maths")},"Topic filter leaked other topics")
     try require(catalog.search("zzqx no such package").isEmpty,"Nonsense query returned results")
+    try require(catalog.owner(of:"ocherokee.sty") == "ocherokee" && catalog.owner(of:"afoot.sty") == "arabtex","A file shipped by several packages should come from the one named after it, else the first")
+    let pinned=catalog.packages.filter{($0.h?.count ?? 0) == 128 && ($0.z ?? 0) > 0}.count
+    try require(pinned == catalog.packages.count,"Every catalog package needs a SHA-512 checksum and size (\(pinned) of \(catalog.packages.count))")
     try require(inventory.status(of:"siunitx.sty",installed:inventory.installedFiles()) == .notInstalled,"siunitx should start not installed")
     let installer=PackageInstaller(catalog:catalog,inventory:inventory,compiler:Compiler(binary:engine.binary,cache:cache),scratch:root.appendingPathComponent("installs"))
     let single=installer.install(file:"siunitx.sty")

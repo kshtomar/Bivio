@@ -38,6 +38,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var lineRuler:LineRuler!
     var initialMainFile:URL?
     var agentBridge:WorkbenchAgentBridge?
+    /// Answers "may an agent open this folder?" instead of asking the user (tests only).
+    var agentProjectApproval:((URL,@escaping (Bool)->Void)->Void)?
     var agentBuildGeneration=0
 
     let editor = LatexEditor()
@@ -430,10 +432,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func sourceFiles(_ root:URL)->[URL] {
         let allowed:Set<String>=["tex","bib","sty","cls","txt","md","m","csv","pdf","png","jpg","jpeg"]
-        guard let e=fm.enumerator(at:root,includingPropertiesForKeys:[.isDirectoryKey],options:[.skipsHiddenFiles]) else {return []}
+        guard let e=fm.enumerator(at:root,includingPropertiesForKeys:[.isDirectoryKey,.isSymbolicLinkKey],options:[.skipsHiddenFiles]) else {return []}
         var result:[URL]=[]
         for case let url as URL in e {
-            if allowed.contains(url.pathExtension.lowercased()),(try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) != true {result.append(url)}
+            let values=try? url.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+            // A link to a file outside the project isn't the project's: editing and saving it
+            // would change that outside file.
+            if values?.isSymbolicLink == true,!isInsideProject(url,root:root) {continue}
+            if allowed.contains(url.pathExtension.lowercased()),values?.isDirectory != true {result.append(url)}
             if result.count >= 3000 { break }
         }
         return result.sorted { a,b in
@@ -463,17 +469,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         if let current=current,let idx=files.firstIndex(where:{$0.standardizedFileURL.path == current.standardizedFileURL.path}){fileTable.selectRowIndexes(IndexSet(integer:idx),byExtendingSelection:false)}
         changing=false
     }
-    func openProject(_ url:URL) {
+    /// Opens a folder (or the folder of a .tex file). Folders the user opens become trusted, so
+    /// an agent may reopen them later without asking (see agentOpenProject).
+    func openProject(_ url:URL,byAgent:Bool=false) {
         guard saveCurrent() else{return}
         var isDir:ObjCBool=false; guard fm.fileExists(atPath:url.path,isDirectory:&isDir) else{return}
         let root=isDir.boolValue ? url : url.deletingLastPathComponent()
         do {try migrateProjectStorage(in:root)}
         catch {alert("Could not open project",error.localizedDescription);return}
+        if !byAgent {trustProject(root)}
         compiler?.cancel(); session=UUID(); buildAgain=false; missingPackages=[]; downloadNextBuild=false; updateInstallBar()
         project=root
         files=sourceFiles(project!)
         let manifest=projectManifest.flatMap{try? Data(contentsOf:$0)}.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:String]}
-        let savedMain=manifest?["main"].map{project!.appendingPathComponent($0)}
+        // The project's own settings file may name its main document; a downloaded project could
+        // name one outside itself ("../../elsewhere.tex"), so it must be a .tex file inside.
+        let savedMain=manifest?["main"].map{project!.appendingPathComponent($0)}.flatMap{$0.pathExtension.lowercased() == "tex" && isInsideProject($0,root:root) ? $0 : nil}
         engine=manifest?["engine"].flatMap(TeXEngine.init(rawValue:)) ?? (manifest == nil ? availableDefaultEngine : .builtin); fillEngineMenu()
         main = !isDir.boolValue && url.pathExtension == "tex" ? url :
             (savedMain.flatMap{fm.fileExists(atPath:$0.path) ? $0 : nil} ?? files.first{ (try? String(contentsOf:$0,encoding:.utf8))?.contains("\\documentclass") == true && $0.pathExtension == "tex" } ?? files.first{$0.pathExtension == "tex"})
@@ -607,11 +618,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     func requestBuild() {
         guard saveCurrent(),let main=main,let project=project else{return}
         if isBuilding || isInstalling {buildAgain=true; return}
+        let builds:URL
+        do {builds=try projectBuildsFolder(in:project)} catch {status.stringValue=error.localizedDescription;return}
         isBuilding=true; buildAgain=false; let token=session; let buildRevision=revision
         packageBrowser?.updateStatus()   // Install and Uninstall wait while a build runs
         buildButton.title="Compiling…"; buildButton.isEnabled=false; cancelButton.isHidden=false; progress.startAnimation(nil)
         status.stringValue="Compiling \(relative(main))…"
-        let output=project.appendingPathComponent(".workbench/builds/\(UUID().uuidString)")
+        let output=builds.appendingPathComponent(UUID().uuidString)
         let allowDownloads=downloadNextBuild; downloadNextBuild=false
         let installing=missingPackages.filter{$0.available}.map{$0.name}
         if allowDownloads {status.stringValue="Installing \(installing.joined(separator:", "))…"}
@@ -619,7 +632,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let builder=compiler!,inventory=packages!,projectFiles=files,texEngine=engine,catalog=catalog;builder.prepareForBuild()
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let before=allowDownloads ? inventory.installedFiles() : []
-            let result=builder.build(main:main,output:output,allowDownloads:allowDownloads,engine:texEngine)
+            let result=builder.build(main:main,output:output,allowDownloads:allowDownloads,engine:texEngine,project:project)
             let added=allowDownloads ? inventory.installedFiles().subtracting(before) : []
             // Only a failed build can be missing something; a successful one loaded everything it asked for.
             let missing=result.success || result.cancelled ? [] : inventory.missing(projectFiles:projectFiles,log:result.log,fromLogOnly:texEngine != .builtin,onCTAN:{catalog?.owner(of:$0) != nil})
@@ -684,7 +697,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         }
     }
     func cleanupBuilds() {
-        guard let builds=project?.appendingPathComponent(".workbench/builds"),let all=try? fm.contentsOfDirectory(at:builds,includingPropertiesForKeys:[.creationDateKey]) else{return}
+        guard let project=project,let builds=try? projectBuildsFolder(in:project),let all=try? fm.contentsOfDirectory(at:builds,includingPropertiesForKeys:[.creationDateKey]) else{return}
         let sorted=all.sorted{((try? $0.resourceValues(forKeys:[.creationDateKey]).creationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys:[.creationDateKey]).creationDate) ?? .distantPast)}
         for folder in sorted.dropFirst(12) where folder != lastGoodPDF?.deletingLastPathComponent() {try? fm.removeItem(at:folder)}
     }

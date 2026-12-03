@@ -16,13 +16,17 @@ struct SyncRecord {
 }
 struct SyncTeX {
     let binary:URL
-    func query(_ arguments:[String],workingDirectory:URL)->[SyncRecord] {
-        let process=Process();process.executableURL=binary;process.arguments=arguments
+    /// Runs the helper sandboxed: it parses .synctex files a build wrote, which a document or
+    /// package can shape, so it may only read the source folder and the PDF's folder, and write,
+    /// run or connect to nothing.
+    func query(_ arguments:[String],workingDirectory:URL,pdf:URL)->[SyncRecord] {
+        guard Sandbox.isAvailable else{return []}
+        var sandbox=Sandbox();sandbox.readable=[workingDirectory,pdf.deletingLastPathComponent()];sandbox.executables=[binary]
+        let (tool,wrapped)=sandbox.wrap(binary,arguments)
+        let process=Process();process.executableURL=tool;process.arguments=wrapped
         process.currentDirectoryURL=workingDirectory
-        var env=ProcessInfo.processInfo.environment
         // Never honor external viewer/editor commands from the shell environment.
-        env.removeValue(forKey:"SYNCTEX_VIEWER");env.removeValue(forKey:"SYNCTEX_EDITOR")
-        process.environment=env
+        process.environment=Sandbox.cleanEnvironment(ProcessInfo.processInfo.environment)
         let output=Pipe();process.standardOutput=output;process.standardError=FileHandle.nullDevice
         do {
             try process.run()
@@ -48,14 +52,14 @@ struct SyncTeX {
         } catch {return []}
     }
     func forward(file:URL,line:Int,column:Int,pdf:URL,main:URL)->[SyncRecord] {
-        let result=query(["view","-i","\(line):\(column):\(file.path)","-o",pdf.path],workingDirectory:main.deletingLastPathComponent())
+        let result=query(["view","-i","\(line):\(column):\(file.path)","-o",pdf.path],workingDirectory:main.deletingLastPathComponent(),pdf:pdf)
         if !result.isEmpty {return result}
         let resolved=file.resolvingSymlinksInPath()
         guard resolved.path != file.path else{return []}
-        return query(["view","-i","\(line):\(column):\(resolved.path)","-o",pdf.path],workingDirectory:main.deletingLastPathComponent())
+        return query(["view","-i","\(line):\(column):\(resolved.path)","-o",pdf.path],workingDirectory:main.deletingLastPathComponent(),pdf:pdf)
     }
     func reverse(page:Int,point:NSPoint,pdf:URL,main:URL)->[SyncRecord] {
-        query(["edit","-o",String(format:"%d:%.4f:%.4f:%@",locale:Locale(identifier:"en_US_POSIX"),page,Double(point.x),Double(point.y),pdf.path)],workingDirectory:main.deletingLastPathComponent())
+        query(["edit","-o",String(format:"%d:%.4f:%.4f:%@",locale:Locale(identifier:"en_US_POSIX"),page,Double(point.x),Double(point.y),pdf.path)],workingDirectory:main.deletingLastPathComponent(),pdf:pdf)
     }
 }
 

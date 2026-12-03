@@ -56,6 +56,19 @@ struct TeXLive {
         return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
     }
     func has(_ engine: TeXEngine) -> Bool { engine.program.map { tool($0) != nil } ?? true }
+    /// The folder a sandboxed build may read and run programs from: the TeX Live root holding
+    /// the year folders (so texmf-local is included), else the bin folder's parent. Never the
+    /// home folder or anything above it: then only the bin folder itself.
+    var installation: URL {
+        let real = URL(fileURLWithPath: Sandbox.real(bin), isDirectory: true)
+        let parts = real.pathComponents
+        var root = real.deletingLastPathComponent()
+        if let i = parts.lastIndex(of: "texlive"), i + 1 < parts.count, Int(parts[i + 1]) != nil {
+            root = URL(fileURLWithPath: NSString.path(withComponents: Array(parts[...i])), isDirectory: true)
+        }
+        let home = Sandbox.real(URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true))
+        return root.path.count <= 1 || (home + "/").hasPrefix(root.path + "/") ? real : root
+    }
     /// Where it is, for menus: "/Library/TeX/texbin" or "TeX Live 2026".
     var place: String {
         let parts = bin.pathComponents
@@ -116,8 +129,9 @@ final class Compiler {
 
     /// Builds only from installed packages. allowDownloads lets Tectonic fetch what the
     /// document needs; the app passes it only after the user clicks Install. TeX Live engines
-    /// never download.
-    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = 120, engine: TeXEngine = .builtin) -> BuildResult {
+    /// never download. Every run is sandboxed (see Sandbox): it reads the project (default: the
+    /// main file's folder) and writes only `output`.
+    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = 120, engine: TeXEngine = .builtin, project: URL? = nil) -> BuildResult {
         let start = Date()
         do {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -127,8 +141,16 @@ final class Compiler {
             FileManager.default.createFile(atPath: logURL.path, contents: nil)
             let handle = try FileHandle(forWritingTo: logURL)
             defer { try? handle.close() }
-            var env = ProcessInfo.processInfo.environment
+            guard Sandbox.isAvailable else {
+                let log = "Workbench runs the compiler in a macOS sandbox, and the sandbox tool (\(Sandbox.tool.path)) isn't on this Mac, so it didn't compile.\n"
+                try? log.write(to: logURL, atomically: true, encoding: .utf8)
+                return BuildResult(success: false, pdf: nil, log: log, seconds: Date().timeIntervalSince(start), issues: [])
+            }
+            var env = Sandbox.cleanEnvironment(ProcessInfo.processInfo.environment)
             var runs: [(URL, [String])] = []
+            var sandbox = Sandbox()
+            sandbox.readable = [project ?? main.deletingLastPathComponent()] + (packageFolder.map { [$0] } ?? [])
+            sandbox.writable = [output]
             if engine == .builtin {
                 // --untrusted turns off shell escape and extra search folders. The package folder
                 // needs a search folder, so when it holds packages the flag is left out; shell escape
@@ -138,6 +160,10 @@ final class Compiler {
                 if !allowDownloads { args.append("--only-cached") }
                 runs = [(binary, args + [main.path])]
                 env["TECTONIC_CACHE_DIR"] = cache.path
+                sandbox.readable += [binary.deletingLastPathComponent(), URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Fonts")]
+                sandbox.writable.append(cache)
+                sandbox.executables = [binary]
+                sandbox.network = allowDownloads
             } else {
                 guard let texLive, let program = engine.program, let engineTool = texLive.tool(program) else {
                     let log = "\(engine.title) needs TeX Live, which wasn't found on this Mac. Install MacTeX (tug.org/mactex), or choose XeLaTeX (built-in) in the Compiler menu.\n"
@@ -154,6 +180,13 @@ final class Compiler {
                     env["TEXINPUTS"] = ".::" + extra.joined(separator: ":")
                     if hasPackageFiles { env["OSFONTDIR"] = packageFolder!.path }
                 }
+                // TeX Live's own files, Workbench's packages and bundle files, the user's TeX folders;
+                // its per-user cache (TEXMFVAR, e.g. LuaTeX's font cache) is writable.
+                let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+                sandbox.readable += [texLive.installation, URL(fileURLWithPath: "/Library/TeX")] + bundleFolders.map { URL(fileURLWithPath: $0) } + Sandbox.userTeXFolders
+                sandbox.writable += Sandbox.userTeXFolders.filter { $0.lastPathComponent.hasPrefix(".texlive") } + [home.appendingPathComponent("Library/texlive")]
+                sandbox.executables = [texLive.installation, texLive.bin]
+                sandbox.allowScriptInterpreters = true
                 let options = ["-synctex=1", "-interaction=nonstopmode", "-file-line-error", "-no-shell-escape"]
                 if let latexmk = texLive.tool("latexmk") {
                     runs = [(latexmk, [engine.latexmkFlag, "-outdir=\(output.path)"] + options.map { "-latexoption=\($0)" } + [main.lastPathComponent])]
@@ -166,9 +199,10 @@ final class Compiler {
             var status: Int32 = 1, timedOut = false
             for (executable, args) in runs {
                 let p = Process()
-                p.executableURL = executable
+                let (tool, wrapped) = sandbox.wrap(executable, args)
+                p.executableURL = tool
                 p.currentDirectoryURL = main.deletingLastPathComponent()
-                p.arguments = args
+                p.arguments = wrapped
                 p.environment = env
                 p.standardOutput = handle; p.standardError = handle
                 lock.lock()

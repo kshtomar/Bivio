@@ -1,0 +1,8 @@
+{
+  "tlpdb_sha512": "0fb37730bcffa83947074f9c4d4469f567aa7115dc26c93ffea7b628c7e9baafa08da9484a068e45fd412055cf1d79ac8c64c60b31b6b510aa11a74394b75d60",
+  "signed_at": 1796172588,
+  "signed": "2026-12-02 00:49 UTC",
+  "signer": "C78B82D8C79512F79CC0D7C80D5E5D9106BAB6BC",
+  "mirror": "https://ctan.katoptra.org/systems/texlive/tlnet/tlpkg",
+  "generated": "2026-12-03 03:45 UTC"
+}

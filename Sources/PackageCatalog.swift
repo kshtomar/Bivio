@@ -13,6 +13,8 @@ struct CatalogPackage: Decodable {
     let v: String?         // version
     let ctan: String?      // path on CTAN
     let dtx: [String]?     // documented sources
+    let h: String?         // SHA-512 of its tlnet archive (<n>.tar.xz), from the tlpdb
+    let z: Int?            // byte size of that archive
 
     var name: String { n }
     var styles: [String] { f.filter { $0.hasSuffix(".sty") }.map { String($0.dropLast(4)) } }
@@ -46,7 +48,9 @@ final class PackageCatalog {
         stems = packages.map { $0.f.map { String($0.dropLast(4)).lowercased() } }
         haystacks = packages.map { ([$0.n, $0.c, $0.d] + $0.t + $0.f).joined(separator: " ").lowercased() }
         var owners: [String: String] = [:]
-        for p in packages { for f in p.f where owners[f] == nil { owners[f] = p.n } }
+        // A few files ship in more than one package (ocherokee.sty is in lambda and ocherokee):
+        // the package named after the file wins, else the first by name.
+        for p in packages { for f in p.f where owners[f] == nil || p.n == String(f.dropLast(4)) { owners[f] = p.n } }
         ownerIndex = owners
         var byName: [String: Int] = [:]
         for (i, p) in packages.enumerated() { byName[p.n] = i }

@@ -1,14 +1,14 @@
 # LaTeX Workbench validation
 
-Full suite run on December 2, 2026, after the .workbench migration and artifact cleanup.
-All 20 suites passed, with 283 checks and no failures. The installed app is version 0.4.1;
+Full suite run on December 2, 2026, after the security hardening in SECURITY.md, with MacTeX (TeX Live 2026) installed.
+All 20 suites passed, with 306 checks and no failures. The installed app is version 0.4.1;
 the installed local MCP plugin is version 0.2.1.
 
 ## Results
 
-- `agent-bridge`: 21 passing checks.
+- `agent-bridge`: 34 passing checks.
 - `compiler-menu`: 17 passing checks.
-- `compiler`: 10 passing checks.
+- `compiler`: 15 passing checks (including real pdfLaTeX, LuaLaTeX and XeLaTeX in the sandbox).
 - `editor-settings`: 14 passing checks.
 - `editor-ui`: 11 passing checks.
 - `file-actions`: 8 passing checks.
@@ -17,7 +17,7 @@ the installed local MCP plugin is version 0.2.1.
 - `package-browser`: 33 passing checks.
 - `package-catalog`: 2 passing checks.
 - `package-descriptions`: 1 passing checks.
-- `package-installer`: 6 passing checks.
+- `package-installer`: 11 passing checks.
 - `package-reading`: 5 passing checks.
 - `project-storage`: 4 passing checks.
 - `shortcuts`: 16 passing checks.

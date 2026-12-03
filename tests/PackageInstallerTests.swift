@@ -1,10 +1,12 @@
 import AppKit
+import CryptoKit
 import PDFKit
 
 /// Covers Sources/PackageInstaller.swift: installing packages the compiler's bundle doesn't have
 /// from CTAN, with the dependencies they need; taking out a package that can't load; uninstalling
-/// without breaking packages that share files; and reading why a package didn't load. Uses the
-/// network (CTAN), in a scratch cache and package folder.
+/// without breaking packages that share files; reading why a package didn't load; and refusing
+/// downloads that don't match the catalog's checksum or that try to escape their folder. Uses
+/// the network (CTAN), in a scratch cache and package folder.
 func runPackageInstallerTests(_ t: TestReport) throws {
     let fm = FileManager.default
     let root = t.folder
@@ -51,7 +53,7 @@ func runPackageInstallerTests(_ t: TestReport) throws {
         try tar.run(); tar.waitUntilExit()
     }
     let entries = [("wbtop", ["wbdeclared"]), ("wbdeclared", []), ("wbhidden", [])].map { name, dep in
-        ["n": name, "c": "", "d": "", "t": [], "f": ["\(name).sty"], "dep": dep] as [String: Any]
+        catalogEntry(name, files: ["\(name).sty"], dep: dep, archive: ctan.appendingPathComponent("\(name).tar.xz"))
     }
     let catalogFile = root.appendingPathComponent("test-catalog.json")
     try JSONSerialization.data(withJSONObject: ["packages": entries]).write(to: catalogFile)
@@ -87,6 +89,8 @@ func runPackageInstallerTests(_ t: TestReport) throws {
     try require(InstallLedger(url: ledger.url).contains("wbdeclared") && !InstallLedger(url: ledger.url).contains("wbtop"), "Ledger did not persist the uninstall")
     t.pass("uninstall removes a package's own files and keeps shared ones")
 
+    try checkDownloadSafeguards(t, root: root, compiler: compiler, inventory: inventory, folder: folder)
+
     // Reading why a package didn't load.
     try require(diagnose("! Package luacode Error: LuaTeX is required for this package.", ctanFiles: []) == .needsEngine(.lualatex), "LuaTeX requirement not recognised")
     try require(diagnose("! LaTeX Error: This package requires pdfTeX.", ctanFiles: []) == .needsEngine(.pdflatex), "pdfTeX requirement not recognised")
@@ -96,4 +100,125 @@ func runPackageInstallerTests(_ t: TestReport) throws {
         try require(text.contains("Something else went wrong"), "First error not reported")
     } else { throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Other errors should be reported as they are"]) }
     t.pass("load failures are read as: needs LuaTeX/pdfTeX, missing file, newer LaTeX, or the first error")
+}
+
+/// A test catalog record whose checksum and size match the archive (or are left out).
+private func catalogEntry(_ name: String, files: [String], dep: [String] = [], archive: URL?) -> [String: Any] {
+    var entry: [String: Any] = ["n": name, "c": "", "d": "", "t": [], "f": files, "dep": dep]
+    if let archive, let data = try? Data(contentsOf: archive) {
+        entry["h"] = SHA512.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        entry["z"] = data.count
+    }
+    return entry
+}
+
+/// Packs `files` (path inside the archive → contents) into <name>.tar.xz. extra adds tar options,
+/// e.g. -P and -s to write a path that climbs out of the archive.
+private func makeArchive(_ name: String, in ctan: URL, files: [String: String], links: [String: String] = [:],
+                         executable: [String] = [], extra: [String] = []) throws -> URL {
+    let fm = FileManager.default
+    let src = ctan.appendingPathComponent("src/\(name)")
+    for (path, body) in files {
+        let url = src.appendingPathComponent(path)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try body.write(to: url, atomically: true, encoding: .utf8)
+    }
+    for (path, target) in links {
+        let url = src.appendingPathComponent(path)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: url.path, withDestinationPath: target)
+    }
+    for path in executable { try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: src.appendingPathComponent(path).path) }
+    let archive = ctan.appendingPathComponent("\(name).tar.xz")
+    let tar = Process(); tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+    tar.currentDirectoryURL = src
+    tar.arguments = ["-cJf", archive.path] + extra + ["tex"]
+    try tar.run(); tar.waitUntilExit()
+    try require(tar.terminationStatus == 0, "Could not build the test archive \(name)")
+    return archive
+}
+
+/// Downloads from CTAN must match the catalog, stay inside their folder, and install only plain
+/// TeX files; a refused download leaves the package folder as it was.
+private func checkDownloadSafeguards(_ t: TestReport, root: URL, compiler: Compiler, inventory: PackageInventory, folder: URL) throws {
+    let fm = FileManager.default
+    let ctan = root.appendingPathComponent("ctan-safeguards")
+    try fm.createDirectory(at: ctan, withIntermediateDirectories: true)
+    let sty = { (name: String) in "\\ProvidesPackage{\(name)}\n\\newcommand\\\(name){ok}\n" }
+
+    // wbswapped: the catalog's checksum is for the real archive; the mirror serves another.
+    let genuine = try makeArchive("wbswapped", in: ctan, files: ["tex/latex/wbswapped/wbswapped.sty": sty("wbswapped")])
+    let genuineEntry = catalogEntry("wbswapped", files: ["wbswapped.sty"], archive: genuine)
+    try fm.removeItem(at: genuine); try fm.removeItem(at: ctan.appendingPathComponent("src/wbswapped"))
+    _ = try makeArchive("wbswapped", in: ctan, files: ["tex/latex/wbswapped/wbswapped.sty": sty("wbswapped") + "\\immediate\\write18{touch pwned}\n"])
+    // wbunsigned: the catalog has no checksum for it.
+    let unsigned = try makeArchive("wbunsigned", in: ctan, files: ["tex/latex/wbunsigned/wbunsigned.sty": sty("wbunsigned")])
+    // wbescape: an entry that climbs out of the archive's folder.
+    let escape = try makeArchive("wbescape", in: ctan, files: ["tex/latex/wbescape/wbescape.sty": sty("wbescape")],
+                                 extra: ["-P", "-s", ",^tex/latex/wbescape/,../../,"])
+    // wblinks: a symbolic link to a file outside, an executable file and a hidden file, next to the real package.
+    let secret = root.appendingPathComponent("secret.txt")
+    try "do not copy".write(to: secret, atomically: true, encoding: .utf8)
+    let links = try makeArchive("wblinks", in: ctan, files: [
+        "tex/latex/wblinks/wblinks.sty": sty("wblinks"),
+        "tex/latex/wblinks/wbtool.lua": "-- helper\n",
+        "tex/latex/wblinks/.hidden.sty": "hidden",
+    ], links: ["tex/latex/wblinks/wbsecret.sty": secret.path], executable: ["tex/latex/wblinks/wbtool.lua"])
+
+    // wbbinary: a Mach-O program hidden among the TeX files.
+    let binaryArchive = try makeArchive("wbbinary", in: ctan, files: ["tex/latex/wbbinary/wbbinary.sty": sty("wbbinary")])
+    let binarySource = ctan.appendingPathComponent("src/wbbinary/tex/latex/wbbinary/helper.sty")
+    try Data([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0x00, 0x00, 0x01]).write(to: binarySource)
+    try fm.removeItem(at: binaryArchive)
+    let repack = Process(); repack.executableURL = URL(fileURLWithPath: "/usr/bin/tar"); repack.currentDirectoryURL = ctan.appendingPathComponent("src/wbbinary")
+    repack.arguments = ["-cJf", binaryArchive.path, "tex"]; try repack.run(); repack.waitUntilExit()
+
+    let catalogFile = root.appendingPathComponent("safeguard-catalog.json")
+    try JSONSerialization.data(withJSONObject: ["packages": [
+        genuineEntry,
+        catalogEntry("wbunsigned", files: ["wbunsigned.sty"], archive: nil),
+        catalogEntry("wbescape", files: ["wbescape.sty"], archive: escape),
+        catalogEntry("wblinks", files: ["wblinks.sty"], archive: links),
+        catalogEntry("wbweb", files: ["wbweb.sty"], archive: unsigned),
+        catalogEntry("wbbinary", files: ["wbbinary.sty"], archive: binaryArchive),
+    ]]).write(to: catalogFile)
+    let installer = PackageInstaller(catalog: try PackageCatalog(url: catalogFile), inventory: inventory, compiler: compiler, scratch: root.appendingPathComponent("installs"))
+    installer.archiveURL = { ctan.appendingPathComponent("\($0).tar.xz") }
+    var before = inventory.storedFiles()
+
+    let swapped = installer.install(file: "wbswapped.sty")
+    try require(!swapped.ok && swapped.message.contains("checksum") && inventory.storedFiles() == before, "A download that doesn't match the catalog's checksum should be refused: \(swapped.message)")
+    let missing = installer.install(file: "wbunsigned.sty")
+    try require(!missing.ok && missing.message.contains("no checksum") && inventory.storedFiles() == before, "A package without a checksum should be refused: \(missing.message)")
+    t.pass("a download that doesn't match the catalog's SHA-512 and size, or has no checksum, is refused and installs nothing")
+
+    let escaped = installer.install(file: "wbescape.sty")
+    try require(!escaped.ok && escaped.message.contains("outside") && inventory.storedFiles() == before, "An archive with a ../ entry should be refused: \(escaped.message)")
+    try require(!fm.fileExists(atPath: root.appendingPathComponent("installs/wbescape.sty").path) && !fm.fileExists(atPath: root.appendingPathComponent("wbescape.sty").path), "The ../ entry was unpacked")
+    t.pass("an archive with an entry outside its own folder is refused before it is unpacked")
+
+    let program = installer.install(file: "wbbinary.sty")
+    try require(!program.ok && program.message.contains("compiled program") && inventory.storedFiles() == before, "An archive with a compiled program among its TeX files should be refused: \(program.message)")
+    t.pass("an archive hiding a compiled program among its TeX files is refused")
+
+    let linked = installer.install(file: "wblinks.sty")
+    try require(linked.ok && Set(linked.added.flatMap(\.files)) == ["wblinks.sty", "wbtool.lua"], "wblinks should install only its regular files: \(linked.message) \(linked.added)")
+    try require(!fm.fileExists(atPath: folder.appendingPathComponent("wbsecret.sty").path) && !fm.fileExists(atPath: folder.appendingPathComponent(".hidden.sty").path), "A symbolic link or hidden file was copied into the package folder")
+    let mode = (try fm.attributesOfItem(atPath: folder.appendingPathComponent("wbtool.lua").path)[.posixPermissions] as? NSNumber)?.intValue ?? 0
+    try require(mode & 0o111 == 0 && mode & 0o022 == 0, "Installed files should be neither executable nor writable by others (mode \(String(mode, radix: 8)))")
+    inventory.remove(files: linked.added.flatMap(\.files))
+    t.pass("symbolic links and hidden files in an archive are skipped, and installed files are not executable")
+
+    before = inventory.storedFiles()
+    installer.archiveURL = { URL(string: "http://mirror.ctan.org/systems/texlive/tlnet/archive/\($0).tar.xz")! }
+    let plain = installer.install(file: "wbweb.sty")
+    try require(!plain.ok && plain.message.contains("HTTPS") && inventory.storedFiles() == before, "A download over plain HTTP should be refused: \(plain.message)")
+    for bad in ["../evil.sty", "a b.sty", "x^^5cinput.sty", ".hidden.sty", "evil", "dir/x.sty", "x.sty\n.cls", "x.sty\n"] {
+        let outcome = installer.install(file: bad)
+        try require(!outcome.ok && outcome.message.contains("isn't the name"), "\(bad) should be refused as a name: \(outcome.message)")
+    }
+    for (entry, safe) in [("tex/latex/x/x.sty", true), ("tlpkg/tlpobj/x.tlpobj", true), ("../x.sty", false), ("tex/../../x", false), ("/etc/x", false), ("~/x", false), ("tex/x\u{1b}.sty", false)] {
+        try require(InstallPolicy.isSafeEntry(entry) == safe, "isSafeEntry(\(entry)) should be \(safe)")
+    }
+    t.pass("plain-HTTP downloads, names that aren't plain package files, and unsafe archive paths are refused")
 }

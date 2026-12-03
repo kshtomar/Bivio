@@ -50,7 +50,8 @@ func runCompilerMenuTests(_ app: AppController, _ t: TestReport) {
     app.lastGoodPDF = nil
     t.check(app.setEngine(.pdflatex), "pdfLaTeX can be chosen")
     let built = waitUntil(30, { !app.isBuilding && app.lastGoodPDF != nil })
-    let calls = (try? String(contentsOf: t.folder.appendingPathComponent("calls.txt"), encoding: .utf8)) ?? ""
+    let builds = project.appendingPathComponent(".workbench/builds")
+    let calls = ((try? fm.contentsOfDirectory(at: builds, includingPropertiesForKeys: nil)) ?? []).compactMap { try? String(contentsOf: $0.appendingPathComponent("calls.txt"), encoding: .utf8) }.joined()
     t.check(built && calls.contains("latexmk") && popup.titleOfSelectedItem == "pdfLaTeX", "Choosing pdfLaTeX rebuilds the project with TeX Live: \(calls)")
     let manifest = { (try? String(contentsOf: project.appendingPathComponent(".workbench/project.json"), encoding: .utf8)) ?? "" }
     t.check(manifest().contains("\"engine\" : \"pdflatex\""), "The project remembers its compiler: \(manifest())")

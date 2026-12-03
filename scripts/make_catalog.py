@@ -6,10 +6,18 @@ Usage: python3 -I scripts/make_catalog.py path/to/texlive.tlpdb Vendor/TeXCatalo
 
 Keeps LaTeX packages and classes only: entries of category Package that install at
 least one .sty or .cls file, leaving out pre-release (-dev) copies and dated rollback files. The tlpdb is treated as data; nothing in it is executed.
+
+Each record carries the SHA-512 checksum ("h") and byte size ("z") of the package's
+archive in tlnet/archive, from the tlpdb's containerchecksum/containersize. Workbench
+refuses any download that doesn't match them, so a CTAN mirror can't substitute files.
+Verify the tlpdb itself before running this (see Vendor/TeXCatalog/UPSTREAM.md).
 """
 import json
 import re
 import sys
+
+CHECKSUM = re.compile(r"^[0-9a-f]{128}$")
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+-]*$")
 
 # Dated copies kept for LaTeX rollback, e.g. array-2016-10-06.sty; nobody loads them directly.
 ROLLBACK = re.compile(r"-\d{4}-\d{2}-\d{2}\.(sty|cls)$")
@@ -59,6 +67,9 @@ def main(source, target):
         if not files:
             continue
         name = e["name"]
+        checksum, size = e.get("containerchecksum", ""), e.get("containersize", "")
+        if not NAME.match(name) or not CHECKSUM.match(checksum) or not size.isdigit():
+            sys.exit(f"{name}: no valid name, containerchecksum or containersize; refusing to write a catalog without them")
         record = {
             "n": name,
             "c": e.get("shortdesc", ""),
@@ -66,6 +77,8 @@ def main(source, target):
             "t": " ".join(e.get("catalogue-topics", [])).split(),
             "f": files,
             "dep": [d for d in e.get("depend", []) if not d.startswith("collection-") and "." not in d],
+            "h": checksum,
+            "z": int(size),
         }
         for key, field in (("catalogue-license", "l"), ("catalogue-version", "v"), ("catalogue-ctan", "ctan")):
             if e.get(key):

@@ -86,21 +86,25 @@ func allText(in view: NSView) -> String {
 
 /// A stand-in TeX Live bin folder, so the TeX Live engines can be tested on a Mac without one.
 /// Its latexmk (and, when withLatexmk is false, pdflatex/lualatex/xelatex) writes the arguments
-/// and TEXINPUTS it got to <outdir>/call.txt, appends to <folder>/calls.txt, and copies `pdf` in
+/// and TEXINPUTS it got to <outdir>/call.txt, appends a line per run to <outdir>/calls.txt (the
+/// sandbox lets a build write only its output folder), and copies `pdf` in
 /// as the output. A source containing "FAIL" makes it fail with a file:line: error.
 func makeFakeTeXLive(in folder: URL, pdf: URL, withLatexmk: Bool = true) throws -> TeXLive {
     let fm = FileManager.default
     let bin = folder.appendingPathComponent("texlive-bin")
     try? fm.removeItem(at: bin)
     try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+    // Inside the stand-in's own folder: a sandboxed build reads only its TeX installation and project.
+    let sample = bin.appendingPathComponent("sample.pdf")
+    try fm.copyItem(at: pdf, to: sample)
     let script = """
     #!/bin/sh
     out="."; src=""
     for a in "$@"; do case "$a" in -outdir=*) out="${a#-outdir=}";; -output-directory=*) out="${a#-output-directory=}";; *.tex) src="$a";; esac; done
     { echo "$(basename "$0")"; for a in "$@"; do echo "$a"; done; echo "TEXINPUTS=$TEXINPUTS"; } > "$out/call.txt"
-    echo "$(basename "$0") $src" >> '\(folder.path)/calls.txt'
+    echo "$(basename "$0") $src" >> "$out/calls.txt"
     if grep -q FAIL "$src"; then echo "./$src:3: Undefined control sequence."; exit 12; fi
-    cp '\(pdf.path)' "$out/${src%.tex}.pdf"
+    cp '\(sample.path)' "$out/${src%.tex}.pdf"
     echo "Output written on ${src%.tex}.pdf"
     """
     for name in (withLatexmk ? ["latexmk"] : []) + ["pdflatex", "lualatex", "xelatex"] {

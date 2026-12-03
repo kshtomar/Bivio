@@ -3,9 +3,28 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="$PWD/build/LaTeX Workbench.app"
 RES="$APP/Contents/Resources"
-TECTONIC_BIN="${TECTONIC_BINARY:-/Users/kshitij.tomar/.cache/codex-runtimes/codex-primary-runtime/dependencies/native/tectonic/tectonic}"
-if [ ! -x "$TECTONIC_BIN" ] && [ -z "${TECTONIC_BINARY:-}" ]; then TECTONIC_BIN="$(command -v tectonic || true)"; fi
-if [ ! -x "$TECTONIC_BIN" ]; then echo "Set TECTONIC_BINARY to an executable Tectonic compiler." >&2; exit 1; fi
+# Tectonic: the official 0.17.0 release for Apple silicon, checked against the SHA-256 GitHub
+# publishes for it, and cached in build/vendor. TECTONIC_BINARY overrides it (for example a
+# build of your own); then the binary is used as given.
+TECTONIC_VERSION=0.17.0
+TECTONIC_SHA256=a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667
+if [ -n "${TECTONIC_BINARY:-}" ]; then
+    TECTONIC_BIN="$TECTONIC_BINARY"
+else
+    VENDOR="$PWD/build/vendor/tectonic-$TECTONIC_VERSION"
+    TECTONIC_BIN="$VENDOR/tectonic"
+    if [ ! -x "$TECTONIC_BIN" ]; then
+        mkdir -p "$VENDOR"
+        ARCHIVE="$VENDOR/tectonic.tar.gz"
+        curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$ARCHIVE" \
+            "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40$TECTONIC_VERSION/tectonic-$TECTONIC_VERSION-aarch64-apple-darwin.tar.gz"
+        echo "$TECTONIC_SHA256  $ARCHIVE" | shasum -a 256 -c - >/dev/null || { rm -f "$ARCHIVE"; echo "The Tectonic download doesn't match its pinned SHA-256; not using it." >&2; exit 1; }
+        [ "$(tar -tzf "$ARCHIVE")" = "tectonic" ] || { echo "The Tectonic archive holds more than the tectonic program." >&2; exit 1; }
+        tar -xzf "$ARCHIVE" -C "$VENDOR" --no-same-owner tectonic
+        rm -f "$ARCHIVE"
+    fi
+fi
+[ -x "$TECTONIC_BIN" ] || { echo "No executable Tectonic at $TECTONIC_BIN." >&2; exit 1; }
 if [ ! -d MCP/node_modules/@modelcontextprotocol/sdk ]; then echo "Run npm --prefix MCP ci before building." >&2; exit 1; fi
 mkdir -p "$APP/Contents/MacOS" "$RES/Examples/Welcome" "$RES/Examples/Assignment 4"
 export CLANG_MODULE_CACHE_PATH="$PWD/build/clang-cache-v3"
@@ -23,8 +42,18 @@ cp MCP/dist/server.mjs MCP/dist/call.mjs "$RES/MCP/"
 cp MCP/marketplace/plugins/latex-workbench/server/run.sh "$RES/MCP/run.sh"
 cp "$TECTONIC_BIN" "$RES/tectonic"
 if [ ! -d "$RES/TeXCache" ]; then
+    # Never a shared folder such as /tmp: whatever is in the seed ships inside the app.
     SEED="${TECTONIC_CACHE_SEED:-$HOME/Library/Application Support/LaTeX Workbench/TeXCache}"
-    if [ ! -d "$SEED" ]; then SEED=/private/tmp/assignment4-tectonic-cache; fi
+    if [ "${WORKBENCH_FRESH_CACHE:-0}" = 1 ] || [ ! -d "$SEED" ]; then
+        # Build the cache from scratch with the pinned Tectonic (CI, releases, clean Macs): the
+        # packages the bundled examples and tests need, from Tectonic's own bundle.
+        SEED="$PWD/build/texcache-seed"
+        rm -rf "$SEED" "$PWD/build/warmup"; mkdir -p "$SEED" "$PWD/build/warmup"
+        for doc in tests/cache-warmup/main.tex Examples/Welcome/main.tex "Examples/Assignment 4/assignment4_template.tex"; do
+            (cd "$(dirname "$doc")" && TECTONIC_CACHE_DIR="$SEED" "$TECTONIC_BIN" --outdir "$PWD/build/warmup" "$(basename "$doc")" >/dev/null) \
+                || { echo "Could not build Tectonic's cache from $doc." >&2; exit 1; }
+        done
+    fi
     [ -d "$SEED" ] || { echo "Set TECTONIC_CACHE_SEED to a populated Tectonic cache." >&2; exit 1; }
     cp -R "$SEED" "$RES/TeXCache"
 fi

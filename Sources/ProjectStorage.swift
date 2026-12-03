@@ -41,3 +41,30 @@ func migrateProjectStorage(in root: URL) throws {
     try validate(legacy, current)
     try merge(legacy, current)
 }
+
+/// The folder builds go in, <project>/.workbench/builds, created if missing. A downloaded project
+/// could ship `.workbench/builds` as a symbolic link to a folder elsewhere, and builds would then be
+/// written there, so this refuses anything on that path that is a link, isn't a folder, or belongs
+/// to another user.
+func projectBuildsFolder(in root: URL) throws -> URL {
+    let fm = FileManager.default
+    let workbench = root.appendingPathComponent(".workbench"), builds = workbench.appendingPathComponent("builds")
+    for folder in [workbench, builds] {
+        // attributesOfItem describes a symbolic link itself, without following it.
+        if let attributes = try? fm.attributesOfItem(atPath: folder.path) {
+            guard attributes[.type] as? FileAttributeType == .typeDirectory,
+                  (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() else {
+                throw NSError(domain: "LaTeXWorkbench", code: 2, userInfo: [NSLocalizedDescriptionKey:
+                    "Didn't compile: \(folder.path) is a link or not a folder of yours, so Workbench won't write builds there. Remove it and compile again."])
+            }
+        } else {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+    }
+    return builds
+}
+
+/// True when `file` lies inside `root`, with symbolic links and ".." resolved on both.
+func isInsideProject(_ file: URL, root: URL) -> Bool {
+    Sandbox.real(file).hasPrefix(Sandbox.real(root) + "/")
+}

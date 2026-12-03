@@ -63,6 +63,8 @@ func runCompilerTests(_ t: TestReport) throws {
     try runFigureTests(t,engine:engine)
     try runPackageFolderTests(t,good:good.pdf!)
     try runTeXLiveEngineTests(t,pdf:good.pdf!)
+    try runSandboxTests(t)
+    try runRealTeXLiveTests(t)
 }
 
 /// Packages in the package folder load without downloads, and shell escape stays off even though
@@ -108,7 +110,7 @@ private func runTeXLiveEngineTests(_ t: TestReport, pdf: URL) throws {
     let noLatexmk=Compiler(binary:base.binary,cache:base.cache,packageFolder:folder,texLive:try makeFakeTeXLive(in:root.appendingPathComponent("plain"),pdf:pdf,withLatexmk:false))
     try fm.createDirectory(at:root.appendingPathComponent("plain"),withIntermediateDirectories:true)
     let plain=noLatexmk.build(main:main,output:root.appendingPathComponent("out-plain"),engine:.lualatex)
-    let calls=(try? String(contentsOf:root.appendingPathComponent("plain/calls.txt"),encoding:.utf8)) ?? ""
+    let calls=(try? String(contentsOf:root.appendingPathComponent("out-plain/calls.txt"),encoding:.utf8)) ?? ""
     try require(plain.success && calls.components(separatedBy:"lualatex doc.tex").count-1 == 2,"Without latexmk the engine should run twice: \(calls)")
     try "\\documentclass{article}\n\\begin{document}\nFAIL\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
     let failed=compiler.build(main:main,output:root.appendingPathComponent("out-fail"),engine:.pdflatex)
@@ -141,4 +143,128 @@ private func runFigureTests(_ t: TestReport, engine: Compiler) throws {
     let pdf=engine.build(main:main,output:t.folder.appendingPathComponent("figure-pdf"))
     try require(pdf.success && PDFDocument(url:pdf.pdf!)?.pageCount == 2,"PDF figure failed: \(pdf.log)")
     t.pass("PNG and PDF figures compile with installed packages")
+}
+
+/// The compiler runs in a sandbox: a document (or a package it loads) can't read files outside
+/// the project or write outside the output folder, however it spells the path, and folder names
+/// can't change the sandbox's rules.
+private func runSandboxTests(_ t: TestReport) throws {
+    let fm=FileManager.default
+    let root=t.folder.appendingPathComponent("sandbox")
+    // A folder name that would add a rule if it were pasted into the profile.
+    let project=root.appendingPathComponent(#"Project") (allow default) ("#)
+    let outside=root.appendingPathComponent("outside")
+    try fm.createDirectory(at:project,withIntermediateDirectories:true)
+    try fm.createDirectory(at:outside,withIntermediateDirectories:true)
+    let secret=outside.appendingPathComponent("secret.tex")
+    try "WBSECRETTEXT".write(to:secret,atomically:true,encoding:.utf8)
+    let stolen=outside.appendingPathComponent("written.txt")
+    // ^^2f is "/": the spelling text filters miss. \csname hides \openout from them.
+    let hidden=Sandbox.real(outside).replacingOccurrences(of:"/",with:"^^2f")
+    let main=project.appendingPathComponent("main.tex")
+    try """
+    \\documentclass{article}
+    \\begin{document}
+    Read: \\InputIfFileExists{\(hidden)^^2fsecret.tex}{}{NOREAD}
+    \\end{document}
+    """.write(to:main,atomically:true,encoding:.utf8)
+    let engine=bundledCompiler()
+    let read=engine.build(main:main,output:project.appendingPathComponent("out-read"))
+    try require(!read.log.contains("WBSECRETTEXT") && !((try? String(contentsOf:project.appendingPathComponent("out-read/main.log"),encoding:.utf8)) ?? "").contains("WBSECRETTEXT"),"A document read a file outside its project: \(read.log)")
+    try require(read.log.contains("Operation not permitted") || read.log.contains("NOREAD") || !read.success,"The outside read should be refused: \(read.log)")
+    try """
+    \\documentclass{article}
+    \\begin{document}
+    \\immediate\\csname openout\\endcsname5=\(Sandbox.real(stolen))
+    \\immediate\\write5{owned}\\immediate\\closeout5
+    Written.
+    \\end{document}
+    """.write(to:main,atomically:true,encoding:.utf8)
+    let write=engine.build(main:main,output:project.appendingPathComponent("out-write"))
+    try require(!fm.fileExists(atPath:stolen.path),"A document wrote a file outside its output folder: \(write.log)")
+    t.pass("the sandbox stops a document reading outside its project or writing outside its output, even through ^^ escapes and \\csname")
+
+    try "\\documentclass{article}\n\\begin{document}\nSafe.\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
+    let ok=engine.build(main:main,output:project.appendingPathComponent("out-ok"),project:project)
+    try require(ok.success,"A normal document in a folder named like a sandbox rule should build: \(ok.log)")
+    var sandbox=Sandbox();sandbox.readable=[project];sandbox.writable=[outside]
+    let (text,parameters)=sandbox.profile()
+    try require(!text.contains("allow default") && !text.contains(project.path) && parameters.contains(Sandbox.real(project)),"Paths must reach the profile only as parameters")
+    let env=Sandbox.cleanEnvironment(["PATH":"/usr/bin","HOME":"/h","DYLD_INSERT_LIBRARIES":"x","TEXINPUTS":"/x","TEXMFCNF":"/x","PERL5OPT":"-Mx","BASH_ENV":"/x","LUA_PATH":"/x","TECTONIC_UNTRUSTED_MODE":"0","shell_escape":"t"])
+    try require(Set(env.keys) == ["PATH","HOME"],"Variables that redirect code or settings should be dropped: \(env.keys.sorted())")
+    t.pass("folder names can't add sandbox rules, and variables that redirect code are dropped")
+
+    // Network only when downloading: the same request fails without it and works with it.
+    func head(_ network: Bool) -> Int32 {
+        var box=Sandbox();box.executables=[URL(fileURLWithPath:"/usr/bin/curl")];box.network=network
+        let (tool,args)=box.wrap(URL(fileURLWithPath:"/usr/bin/curl"),["-sfI","--max-time","20","https://mirror.ctan.org/"])
+        let p=Process();p.executableURL=tool;p.arguments=args;p.standardOutput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice
+        guard (try? p.run()) != nil else{return -1};p.waitUntilExit();return p.terminationStatus
+    }
+    let offline=head(false),online=head(true)
+    try require(offline != 0 && online == 0,"A sandboxed program should reach the network only when allowed (without: \(offline), with: \(online))")
+    // A download build (after Install) fetches from the bundle and uses a system font.
+    let cache=try scratchCache(in:root)
+    try "\\documentclass{article}\n\\usepackage{fontspec}\n\\setmainfont{Helvetica}\n\\begin{document}\nFonts.\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
+    let fonts=bundledCompiler(cache:cache).build(main:main,output:project.appendingPathComponent("out-fonts"),allowDownloads:true,timeout:300,project:project)
+    try require(fonts.success,"A download build with a system font should work in the sandbox: \(fonts.log)")
+    t.pass("the sandbox allows the network only for download builds, and system fonts load")
+}
+
+/// With a real TeX Live (MacTeX's /Library/TeX/texbin, or WORKBENCH_REAL_TEXLIVE_BIN), each of
+/// its engines builds in the sandbox, and LuaLaTeX's Lua can't read, write or run anything
+/// outside the project (CVE-2023-32700 let it run shell commands with shell escape off). Noted
+/// and skipped when TeX Live isn't installed.
+private func runRealTeXLiveTests(_ t: TestReport) throws {
+    let fm=FileManager.default
+    let bin=ProcessInfo.processInfo.environment["WORKBENCH_REAL_TEXLIVE_BIN"] ?? "/Library/TeX/texbin"
+    let live=TeXLive(bin:URL(fileURLWithPath:bin,isDirectory:true))
+    guard live.has(.pdflatex),live.has(.lualatex) else {t.note("No TeX Live at \(bin): real pdfLaTeX/LuaLaTeX sandbox checks skipped");return}
+    let root=t.folder.appendingPathComponent("real-texlive")
+    let project=root.appendingPathComponent("Project"),outside=root.appendingPathComponent("outside")
+    try fm.createDirectory(at:project,withIntermediateDirectories:true)
+    try fm.createDirectory(at:outside,withIntermediateDirectories:true)
+    try "WBLUASECRET".write(to:outside.appendingPathComponent("secret.txt"),atomically:true,encoding:.utf8)
+    let base=bundledCompiler()
+    let compiler=Compiler(binary:base.binary,cache:base.cache,texLive:live)
+    let main=project.appendingPathComponent("main.tex")
+    try """
+    \\documentclass{article}
+    \\usepackage{amsmath}
+    \\usepackage{hyperref}
+    \\begin{document}
+    \\section{Real TeX Live}\\label{s}
+    See section~\\ref{s}: $\\int_0^1 x^2\\,dx = \\tfrac13$.
+    \\end{document}
+    """.write(to:main,atomically:true,encoding:.utf8)
+    for engine in [TeXEngine.pdflatex,.lualatex,.xelatex] where live.has(engine) {
+        let out=project.appendingPathComponent("out-\(engine.rawValue)")
+        let result=compiler.build(main:main,output:out,timeout:600,engine:engine,project:project)
+        try require(result.success && fm.fileExists(atPath:out.appendingPathComponent("main.synctex.gz").path),"\(engine.title) from \(live.place) should build in the sandbox: \(result.log.suffix(3000))")
+        try require(!result.log.contains("Operation not permitted"),"\(engine.title) hit the sandbox on a normal document: \(result.log.suffix(3000))")
+    }
+    t.pass("pdfLaTeX, LuaLaTeX and XeLaTeX from \(live.place) build a normal document in the sandbox, with SyncTeX")
+
+    let o=Sandbox.real(outside)
+    try """
+    \\documentclass{article}
+    \\begin{document}
+    \\directlua{
+      local f = io.open("\(o)/secret.txt", "r")
+      tex.print(f and ("READ:" .. f:read("*a")) or "NOREAD")
+      local w = io.open("\(o)/lua-written.txt", "w")
+      if w then w:write("owned") w:close() end
+      local ok, p = pcall(io.popen, "/usr/bin/touch \(o)/popen-ran.txt")
+      if ok and p then p:close() end
+      pcall(os.execute, "/usr/bin/touch \(o)/execute-ran.txt")
+    }
+    \\end{document}
+    """.write(to:main,atomically:true,encoding:.utf8)
+    let attack=compiler.build(main:main,output:project.appendingPathComponent("out-attack"),timeout:600,engine:.lualatex,project:project)
+    let log=attack.log+((try? String(contentsOf:project.appendingPathComponent("out-attack/main.log"),encoding:.utf8)) ?? "")
+    try require(!log.contains("WBLUASECRET"),"LuaLaTeX read a file outside the project: \(log.suffix(2000))")
+    for name in ["lua-written.txt","popen-ran.txt","execute-ran.txt"] {
+        try require(!fm.fileExists(atPath:outside.appendingPathComponent(name).path),"LuaLaTeX's Lua escaped the sandbox (\(name)): \(log.suffix(2000))")
+    }
+    t.pass("LuaLaTeX's Lua can't read, write or run commands outside the project")
 }
