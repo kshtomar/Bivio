@@ -1,8 +1,9 @@
 # Bivio validation
 
-Full suite run on December 2, 2026, after the security hardening in SECURITY.md, with MacTeX (TeX Live 2026) installed.
-All 20 suites passed, with 308 checks and no failures, after the rename to Bivio. The installed app is version 0.4.1;
-the installed local MCP plugin is version 0.2.1.
+Full suite rerun on December 2, 2026, after merging the legacy histories and consolidating the plugin skill, with MacTeX (TeX Live 2026) installed.
+All 20 suites passed, with 308 checks and no failures. Results are under `tests/artifacts/runs/20261202-215115/`.
+The rebuilt and installed app versions are 0.4.1; this run rebuilt the app without replacing the installed copy.
+The installed local MCP plugin is version 0.2.2. Its read-only smoke check passed, and the production dependency audit reported zero vulnerabilities.
 
 ## Results
 
@@ -31,7 +32,7 @@ the installed local MCP plugin is version 0.2.1.
 
 - Legacy `.folio` data moves to `.bivio` when a project opens. Tests cover preservation of the main document, compiler choice and nested recovery files, repeat opens, compatible merges, conflicting manifests and symbolic-link rejection.
 - The MCP project boundary rejects both new and legacy internal directories.
-- The updated installed plugin exposes 34 tools; read-only smoke checks verified live source hashes, settings, shortcuts, symbols, packages, and matching standalone/plugin skills.
+- The updated installed plugin exposes 34 tools; read-only smoke checks verified live source hashes, settings, shortcuts, symbols, packages, the plugin skill matching canonical source, and its bundled fallback client. The duplicate standalone skill has been archived outside skill discovery.
 - The edited UI test document was preserved at `~/Documents/LaTeX Projects/Bivio Scratch` before obsolete test artifacts were deleted. The installed app reopened it using migrated metadata.
 - The installed application passed ad-hoc signature verification. It is not notarized for public distribution.
 

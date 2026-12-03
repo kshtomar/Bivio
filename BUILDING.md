@@ -21,7 +21,7 @@ TECTONIC_CACHE_SEED=/absolute/path/to/TeXCache \
 
 On this Mac, the existing Codex runtime supplies the compiler bootstrap binary. If that path is absent, the script looks for `tectonic` on PATH. An explicitly provided `TECTONIC_BINARY` must be executable. The seed is copied only when the app resources do not already contain TeXCache; this Mac uses the installed app cache as its default seed. The built app bundles its own compiler/cache and does not depend on Codex runtime paths at execution time. Build/installation does not fetch additional TeX packages: normal compilation stays offline, and package installation is an explicit app action.
 
-The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/Bivio.app`. Current app version: 0.4.1; local plugin/MCP version: 0.2.1. This personal build is ad-hoc signed; it is not a notarized public distribution.
+The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/Bivio.app`. Current app version: 0.4.1; local plugin/MCP version: 0.2.2. This personal build is ad-hoc signed; it is not a notarized public distribution.
 
 ## Test the affected behavior
 
@@ -47,16 +47,16 @@ The installer refuses while Bivio is running, copies the built bundle to `~/Appl
 
 ## Keep the agent integration in sync
 
-Canonical files are `Sources/AgentAPI.swift`, `Sources/AgentFeatures.swift`, `MCP/server.mjs`, `MCP/skills/bivio/`, and `MCP/tests/`. `npm --prefix MCP run build` regenerates `MCP/dist/`, the marketplace server/client and bundled skill. It does not by itself update an already installed app, standalone skill, or plugin cache.
+Canonical files are `Sources/AgentAPI.swift`, `Sources/AgentFeatures.swift`, `MCP/server.mjs`, `MCP/skills/bivio/`, and `MCP/tests/`. `npm --prefix MCP run build` regenerates `MCP/dist/`, the marketplace server/client and bundled skill. It does not by itself update an already installed app or plugin cache.
 
-After testing and installing the app, copy the canonical skill to `~/.codex/skills/bivio/` and validate it with the skill-creator validator. Install/update the same marketplace identity through the supported CLI:
+The plugin is the single installed skill entrypoint. Its `skills/bivio/scripts/bivio.sh` provides the fallback MCP client when a chat has not loaded native tools. Validate the canonical skill with the skill-creator validator, then install/update the same marketplace identity through the supported CLI:
 
 ```sh
 codex plugin marketplace add "$PWD/MCP/marketplace"
 codex plugin add bivio@bivio-local --json
 ```
 
-Bump the plugin manifests' version when changing packaged behavior. Keep portable `plugin.json`/`mcp.json` and compatibility `.codex-plugin/plugin.json`/`.mcp.json` consistent. Let the CLI create the versioned cache; do not patch it manually. Verify the reported installed version, launch the actual installed plugin server, discover its tools, and make harmless calls against the installed app. Compare standalone and plugin skill copies with canonical source. Current chats may retain an older tool catalog; the skill's deterministic client can use the updated installed app immediately, while a fresh chat/plugin reload discovers new native tool names.
+Bump the plugin manifests' version when changing packaged behavior. Keep portable `plugin.json`/`mcp.json` and compatibility `.codex-plugin/plugin.json`/`.mcp.json` consistent. Let the CLI create the versioned cache; do not patch it manually. Verify the reported installed version, launch the actual installed plugin server, discover its tools, and make harmless calls against the installed app. Compare the installed plugin skill with canonical source and verify its fallback client. Do not also install `~/.codex/skills/bivio/`: that creates a duplicate skill entry. For older installations, verify the plugin fallback first, then move the standalone folder outside the skills directory. Current chats may retain an older tool catalog; the plugin skill's deterministic client can use the updated installed app immediately, while a fresh chat/plugin reload discovers new native tool names.
 
 ## Feature completion checklist
 
