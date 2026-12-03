@@ -13,7 +13,8 @@ permissions:
 jobs:
   analyze:
     if: github.event.repository.visibility == 'public'
-    runs-on: macos-15
+    # Only Swift needs a Mac; the other scans run on Linux so they don't wait for macOS runners.
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -24,10 +25,13 @@ jobs:
         include:
           - language: swift
             build-mode: manual
+            os: macos-15
           - language: javascript-typescript
             build-mode: none
+            os: ubuntu-24.04
           - language: actions
             build-mode: none
+            os: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
