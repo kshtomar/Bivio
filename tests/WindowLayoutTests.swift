@@ -29,11 +29,7 @@ func runWindowLayoutTests(_ app: AppController, _ t: TestReport) {
         capture(app.window,"window-\(Int(size.width))x\(Int(size.height))-log-\(log)",t)
         let c=app.fileTable.tableColumns[0]
         t.check(abs(c.width-app.fileTable.bounds.width)<30,"File column fills its table instead of truncating labels prematurely")
-        let buttons=[app.buildButton!,app.logButton!]
-        for b in buttons {
-            let frame=windowRect(b)
-            t.check(frame.minX>=pdf.minX-15 && frame.maxX<=area.maxX,"\(b.title) stays within preview pane")
-        }
+
     }
     inspect(NSSize(width:1440,height:900),false)
     inspect(NSSize(width:1000,height:680),false)
@@ -87,5 +83,36 @@ func runWindowLayoutTests(_ app: AppController, _ t: TestReport) {
     capture(app.window,"window-light-final",t)
     let editRect=app.editorScroll.bounds
     t.check(editRect.width>300,"Editor uses the available source pane width")
+    let viewMenu=NSApp.mainMenu?.items.first(where:{$0.title == "View"})?.submenu
+    func invoke(_ title:String) {
+        guard let item=viewMenu?.items.first(where:{$0.title == title}),let action=item.action else {t.fail("Missing View menu item: \(title)");return}
+        t.check(NSApp.sendAction(action,to:item.target,from:item),"View → \(title) dispatches its action")
+    }
+    t.check(!app.prefs.bool(forKey:"showPageNumber") && app.pageIndicator.isHidden && app.pageNumberMenuItem.state == .off,"Page badge is off by default")
+    guard waitUntil(30,{app.pdf.document != nil && !app.isBuilding}) else{t.fail("No PDF available for preview menu checks");t.finish()}
+    let originalPDF=app.lastGoodPDF.flatMap{try? Data(contentsOf:$0)}
+    invoke("Show Page Number");app.window.contentView?.layoutSubtreeIfNeeded()
+    t.check(!app.pageIndicator.isHidden && app.pageNumberMenuItem.state == .on && app.prefs.bool(forKey:"showPageNumber"),"View menu enables the page badge and saves its checked state")
+    let badge=windowRect(app.pageIndicator),preview=windowRect(app.pdf)
+    t.check(preview.contains(badge) && abs(badge.midX-preview.midX)<2 && badge.minY>preview.minY,"Page badge floats inside the bottom of the PDF preview")
+    t.check(app.pageIndicator.hitTest(.zero) == nil,"Page badge lets PDF clicks pass through")
+    capture(app.window,"page-badge-enabled",t)
+    invoke("Show Page Number")
+    t.check(app.pageIndicator.isHidden && app.pageNumberMenuItem.state == .off,"View menu hides the page badge again")
+    let initialScale=app.pdf.scaleFactor
+    invoke("Zoom In")
+    t.check(!app.zoomFit && app.pdf.scaleFactor>initialScale,"View Zoom In enlarges the PDF")
+    let enlarged=app.pdf.scaleFactor
+    invoke("Zoom Out")
+    t.check(app.pdf.scaleFactor<enlarged,"View Zoom Out reduces the PDF")
+    invoke("Fit PDF to Window")
+    t.check(app.zoomFit && app.pdf.autoScales,"View Fit PDF to Window restores automatic fitting")
+    let wasVisible=app.logVisible
+    invoke("Build Log")
+    t.check(app.logVisible != wasVisible && app.logMenuItem.state == (app.logVisible ? .on : .off),"View Build Log toggles the panel and its checkmark")
+    invoke("Build Log")
+    t.check(app.lastGoodPDF.flatMap{try? Data(contentsOf:$0)} == originalPDF,"Preview overlays and view controls do not alter the PDF file")
+    func buttons(_ view:NSView)->[NSButton] {((view as? NSButton).map{[$0]} ?? []) + view.subviews.flatMap{buttons($0)}}
+    t.check(!buttons(app.window.contentView!).contains{["Export PDF","Fit","Build Log","+","−"].contains($0.title)},"Preview footer buttons have been removed from the window")
     t.finish()
 }

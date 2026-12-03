@@ -81,24 +81,24 @@ final class UITestRunner {
     func finish(){
         guard !app.outline.isEmpty else{fail("Document outline is empty");return}
         let export=app.main!.deletingPathExtension().appendingPathExtension("pdf")
-        app.exportButton.performClick(nil)
+        _ = NSApp.sendAction(app.exportMenuItem.action!,to:app.exportMenuItem.target,from:app.exportMenuItem)
         guard app.exportedPDF == export,
-            PDFDocument(url:export)?.string?.contains("External change confirmed") == true else {fail("Export button did not save the PDF beside the main TeX file");return}
-        record("actual Export PDF button saves beside main.tex; exported PDF reopens with expected text")
+            PDFDocument(url:export)?.string?.contains("External change confirmed") == true else {fail("Export menu item did not save the PDF beside the main TeX file");return}
+        record("actual Export PDF menu item saves beside main.tex; exported PDF reopens with expected text")
         app.auto.state = .off
         let range=(app.editor.string as NSString).range(of:"External change confirmed")
         app.editor.insertText("Latest export confirmed",replacementRange:range)
-        app.exportButton.performClick(nil)
+        _ = NSApp.sendAction(app.exportMenuItem.action!,to:app.exportMenuItem.target,from:app.exportMenuItem)
         waitFor({!self.app.isBuilding && PDFDocument(url:export)?.string?.contains("Latest export confirmed") == true}){
-            self.record("Export button builds unsaved edits with Auto off and replaces the PDF in the project folder")
+            self.record("Export menu item builds unsaved edits with Auto off and replaces the PDF in the project folder")
             self.app.auto.state = .on
             self.verifyPDFSidebar(export)
         }
     }
     func verifyPDFSidebar(_ export:URL) {
         guard app.files.filter({$0.path == export.path}).count == 1 else {fail("Exported PDF missing or duplicated in Files sidebar");return}
-        guard !app.mainPopup.itemTitles.contains(export.lastPathComponent),!app.files.contains(where:{$0.path.contains("/.bivio/")}) else {fail("PDF entered main-document picker or internal builds entered sidebar");return}
-        record("same-stem PDF appears immediately once in Files, excluding internal builds and main-document picker")
+        guard app.main?.pathExtension.lowercased() == "tex",!app.files.contains(where:{$0.path.contains("/.bivio/")}) else {fail("Main document became a PDF or internal builds entered sidebar");return}
+        record("same-stem PDF appears immediately once in Files, excluding internal builds")
         let source=app.editor.string,active=app.current
         app.selectFile(export)
         guard app.editor.string == source,app.current == active else {fail("Opening PDF changed the source editor");return}

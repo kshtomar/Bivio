@@ -70,7 +70,7 @@ final class SyncUITestRunner {
             self.wait({self.app.status.stringValue.hasPrefix("Source •") && self.app.current?.standardizedFileURL.path == self.child.standardizedFileURL.path}){
                 guard (self.app.editor.string as NSString).substring(with:self.app.editor.selectedRange()) == "pineapple" else {self.fail("Reverse click did not select source word");return}
                 guard self.app.editor.selectedRange() == (self.app.editor.string as NSString).range(of:"pineapple",options:.backwards) else {self.fail("Reverse click picked the wrong repeated word on the same line");return}
-                guard self.app.fileTable.selectedRow>=0,self.app.files[self.app.fileTable.selectedRow].path == self.child.path else {self.fail("Sidebar did not follow the mapped source file");return}
+                guard self.app.fileTable.selectedRow>=0,self.app.sidebarRows[self.app.fileTable.selectedRow].url.path == self.child.path else {self.fail("Sidebar did not follow the mapped source file");return}
                 self.record("real PDF triple click opens included source, selects the second repeated word, and updates sidebar")
                 self.editWithAutoOff()
             }

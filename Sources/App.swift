@@ -29,12 +29,13 @@ func column(_ top: NSView, _ content: NSView, footer: NSView? = nil) -> NSView {
 }
 extension NSBox { static func separator() -> NSBox { let b = NSBox(); b.boxType = .separator; return b } }
 
-final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSTextFieldDelegate {
     var window: NSWindow!
     var splitController: EditorSplitController!
     var logHeight:NSLayoutConstraint!
-    var exportButton:NSButton!
-    var previewFooter:NSView!
+    var exportMenuItem:NSMenuItem!
+    var pageIndicator:NSView!
+    var pageNumberMenuItem:NSMenuItem!
     var lineRuler:LineRuler!
     var initialMainFile:URL?
     var agentBridge:BivioAgentBridge?
@@ -52,14 +53,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     let cursorLabel = label("Ln 1, Col 1", size: 11)
     let pdfStatus = label("PDF PREVIEW", size: 11, weight: .semibold)
     let pageLabel = label("No PDF yet", size: 11)
-    let mainPopup = NSPopUpButton()
-    let auto = NSButton(checkboxWithTitle: "Auto", target: nil, action: nil)
-    var buildButton: NSButton!
-    var cancelButton: NSButton!
+    let auto = NSMenuItem(title:"Auto Compile",action:nil,keyEquivalent:"")
+    var compileMenuItem:NSMenuItem!
+    var stopMenuItem:NSMenuItem!
+    var sidebarRows:[ProjectSidebarRow]=[]
+    var expandedFolders=Set<String>()
+    var pendingCreation:PendingProjectCreation?
+    weak var creationField:NSTextField?
+    var outlineScroll:NSScrollView!
+    var outlineHeight:NSLayoutConstraint!
+    var outlineButton:NSButton!
     let progress = NSProgressIndicator()
     let logText = NSTextView()
     var logBox: NSView!
-    var logButton: NSButton!
+    var logMenuItem:NSMenuItem!
     var editorScroll: NSScrollView!
     var project: URL?
     var main: URL?
@@ -199,10 +206,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let file = NSMenu(title:"File"); let fi = NSMenuItem(); fi.title="File"; fi.submenu=file; menu.addItem(fi)
         addMenu(file,"New Project…",#selector(newProject),"n")
         addMenu(file,"Open Project or TeX File…",#selector(openPanel),"o")
-        addMenu(file,"New File…",#selector(newFile),"",shift:false)
+        addMenu(file,"New File",#selector(newFile),"",shift:false)
+        addMenu(file,"New Folder",#selector(newFolder),"")
         addMenu(file,"Save",#selector(saveAction),"s")
         file.addItem(.separator()); addMenu(file,"Editor",#selector(showEditorTab),"1"); addMenu(file,"Packages",#selector(showPackagesTab),"2");addMenu(file,"Symbols",#selector(showSymbolsTab),"3")
-        file.addItem(.separator()); addMenu(file,"Export PDF…",#selector(exportPDF),"e")
+        file.addItem(.separator()); addMenu(file,"Export PDF…",#selector(exportPDF),"e");exportMenuItem=file.items.last
         addMenu(file,"Reveal Project in Finder",#selector(revealProject),"")
         addMenu(file,"Reveal Exported PDF in Finder",#selector(revealExport),"")
         file.addItem(.separator()); addMenu(file,"Open Welcome Project",#selector(welcomeExample),"")
@@ -216,8 +224,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let find=NSMenuItem(title:"Find…",action:#selector(NSTextView.performFindPanelAction(_:)),keyEquivalent:"f")
         find.tag=NSTextFinder.Action.showFindInterface.rawValue; edit.addItem(find)
         let build=NSMenu(title:"Build"); let bi=NSMenuItem(); bi.title="Build"; bi.submenu=build; menu.addItem(bi)
-        addMenu(build,"Recompile",#selector(compileAction),"\r");build.items.last?.representedObject="compile"; addMenu(build,"Stop Compilation",#selector(cancelBuild),".")
-        addMenu(build,"Show / Hide Build Log",#selector(toggleLog),"l")
+        build.autoenablesItems=false
+        addMenu(build,"Recompile",#selector(compileAction),"\r");compileMenuItem=build.items.last;compileMenuItem.representedObject="compile"
+        auto.target=self;auto.action=#selector(toggleAutoCompile);build.addItem(auto)
+        addMenu(build,"Stop Compilation",#selector(cancelBuild),".");stopMenuItem=build.items.last;stopMenuItem.isEnabled=false
+        let view=NSMenu(title:"View");let vi=NSMenuItem();vi.title="View";vi.submenu=view;menu.insertItem(vi,at:3)
+        addMenu(view,"Zoom In",#selector(zoomIn),"+")
+        addMenu(view,"Zoom Out",#selector(zoomOut),"-")
+        addMenu(view,"Fit PDF to Window",#selector(fitPDF),"")
+        view.addItem(.separator())
+        addMenu(view,"Show Page Number",#selector(togglePageNumber),"");pageNumberMenuItem=view.items.last
+        pageNumberMenuItem.state=prefs.bool(forKey:"showPageNumber") ? .on : .off
+        addMenu(view,"Build Log",#selector(toggleLog),"l");logMenuItem=view.items.last
         let navigation=NSMenu(title:"Navigate");let ni=NSMenuItem();ni.title="Navigate";ni.submenu=navigation;menu.addItem(ni)
         addMenu(navigation,"Show Cursor in PDF",#selector(showCursorInPDF),"j")
         addMenu(navigation,"Show PDF Selection in Source",#selector(showPDFSelectionInSource),"J")
@@ -267,23 +285,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func makeSidebar() -> NSView {
         let heading=label("Files",size:12,weight:.semibold); heading.textColor = .secondaryLabelColor
-        let plus=button("+",self,#selector(newFile)); plus.toolTip="New file"
-        let header=inset(stack([heading,flexibleSpace(),plus]),top:8,side:10,bottom:8)
-        // Same height as the editor and preview headers, so their lines form one straight line.
+        let header=inset(stack([heading,flexibleSpace()]),top:8,side:10,bottom:8)
         header.heightAnchor.constraint(equalToConstant:headerHeight).isActive=true
         fileTable.contextMenuForRow={ [weak self] row in self?.fileContextMenu(for:row) }
-        let fs=NSScrollView(); configureTable(fileTable); fs.documentView=fileTable; fs.hasVerticalScroller=true
-        let outHead=inset(label("Outline",size:12,weight:.semibold),top:12,side:12,bottom:8)
-        let os=NSScrollView(); configureTable(outlineTable); os.documentView=outlineTable; os.hasVerticalScroller=true
-        os.heightAnchor.constraint(equalToConstant:170).isActive=true
-        let mainLabel=label("Main Document",size:11,weight:.semibold); mainLabel.textColor = .secondaryLabelColor
-        mainPopup.target=self; mainPopup.action=#selector(mainChanged); mainPopup.toolTip="Choose the TeX file that builds the whole document"
-        mainPopup.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        let mainRows=fillColumn([inset(mainLabel,top:0,side:0,bottom:6),mainPopup])
-        mainRows.heightAnchor.constraint(equalToConstant:49).isActive=true
-        let bottom=inset(mainRows,top:10,side:10,bottom:12)
-        let body=fillColumn([fs,NSBox.separator(),outHead,os])
-        return column(header,body,footer:bottom)
+        fileTable.navigateFolder={ [weak self] expand in self?.navigateSidebarFolder(expand:expand) }
+        let fs=NSScrollView();configureTable(fileTable);fs.documentView=fileTable;fs.hasVerticalScroller=true
+        outlineButton=NSButton(title:"Outline",target:self,action:#selector(toggleOutline))
+        outlineButton.bezelStyle = .inline;outlineButton.isBordered=false;outlineButton.alignment = .left
+        outlineButton.font = .systemFont(ofSize:12,weight:.semibold);outlineButton.imagePosition = .imageLeading
+        let outHead=inset(outlineButton,top:8,side:10,bottom:8)
+        outHead.heightAnchor.constraint(equalToConstant:36).isActive=true
+        outlineScroll=NSScrollView();configureTable(outlineTable);outlineScroll.documentView=outlineTable;outlineScroll.hasVerticalScroller=true
+        outlineHeight=outlineScroll.heightAnchor.constraint(equalToConstant:170);outlineHeight.isActive=true
+        applyOutlineVisibility()
+        return column(header,fillColumn([fs,NSBox.separator(),outHead,outlineScroll]))
     }
     func configureTable(_ t:NSTableView) {
         let c=NSTableColumn(identifier:NSUserInterfaceItemIdentifier("name")); t.addTableColumn(c)
@@ -325,18 +340,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let spacer=flexibleSpace()
         fileTitle.lineBreakMode = .byTruncatingMiddle
         fileTitle.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        let snippet=NSPopUpButton(); snippet.addItems(withTitles:["Insert…","Section","Equation","Figure","Itemized List","Table"])
-        snippet.target=self; snippet.action=#selector(snippetPopup(_:)); snippet.toolTip="Insert a LaTeX structure at the cursor"
-        let head=inset(stack([fileTitle,spacer,snippet]),top:9,side:12,bottom:9)
+        let head=inset(stack([fileTitle,spacer]),top:9,side:12,bottom:9)
         head.heightAnchor.constraint(equalToConstant:headerHeight).isActive=true
         return column(head,editorHost)
     }
     func makePreview() -> NSView {
-        buildButton=button("Recompile",self,#selector(compileAction)); buildButton.bezelColor=accent
-        buildButton.keyEquivalent=""; buildButton.keyEquivalentModifierMask=[.command]
-        buildButton.image=NSImage(systemSymbolName:"play.fill",accessibilityDescription:nil); buildButton.imagePosition = .imageLeading
-        auto.target=self; auto.action=#selector(autoChanged); auto.toolTip="Save automatically and recompile after a short pause"
-        cancelButton=button("Stop",self,#selector(cancelBuild)); cancelButton.isHidden=true
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped=false
         enginePopup.target=self; enginePopup.action=#selector(engineChosen(_:)); enginePopup.autoenablesItems=false
         enginePopup.toolTip="Compiler: the TeX engine this project builds with"
@@ -346,7 +354,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         // Fixed width: a popup otherwise grows to its widest item (the TeX Live location line).
         enginePopup.widthAnchor.constraint(equalToConstant:168).isActive=true
         fillEngineMenu()
-        let row=stack([buildButton,auto,flexibleSpace(),progress,cancelButton],spacing:8)
+        let row=stack([label("Preview",size:11,weight:.semibold),flexibleSpace(),progress],spacing:8)
         let buildbar=inset(row,top:9,side:12,bottom:9)
         buildbar.heightAnchor.constraint(equalToConstant:headerHeight).isActive=true
         pdf.autoScales=true; pdf.displayMode = .singlePageContinuous; pdf.displayDirection = .vertical
@@ -355,16 +363,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         pdf.onNavigateToSource={ [weak self] page,point in self?.navigateToSource(page:page,point:point) }
         pdf.toolTip="Triple click the PDF to jump to its LaTeX source"
         pdf.setAccessibilityLabel("Compiled PDF preview")
-        let zoomOut=button("−",self,#selector(zoomOut)); let zoomIn=button("+",self,#selector(zoomIn))
-        zoomOut.setAccessibilityLabel("Zoom Out");zoomIn.setAccessibilityLabel("Zoom In")
-        zoomOut.toolTip="Zoom Out";zoomIn.toolTip="Zoom In"
-        let fit=button("Fit",self,#selector(fitPDF))
-        logButton=button("Build Log",self,#selector(toggleLog))
-        let export=button("Export PDF",self,#selector(exportPDF));exportButton=export;export.isEnabled=false
-        let foot=inset(stack([pageLabel,flexibleSpace(),zoomOut,fit,zoomIn,logButton,export],spacing:4),top:7,side:8,bottom:7)
-        previewFooter=foot
-        foot.heightAnchor.constraint(equalToConstant:44).isActive=true
-        return column(buildbar,makePreviewBody(),footer:foot)
+        return column(buildbar,makePreviewBody())
     }
     /// The Install bar sits above the PDF and is hidden until a build needs uninstalled packages.
     func makePreviewBody() -> NSView {
@@ -386,9 +385,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let viewing=inset(stack([fileIcon,viewingLabel,flexibleSpace(),back],spacing:8),top:8,side:12,bottom:8)
         viewing.wantsLayer=true; viewing.layer?.backgroundColor=NSColor.secondaryLabelColor.withAlphaComponent(0.08).cgColor
         viewing.isHidden=true; viewingBar=viewing
-        let body=NSStackView(views:[bar,viewing,pdf]); body.orientation = .vertical; body.spacing=0; body.distribution = .fill
-        for view in [bar,viewing,pdf] as [NSView] {view.widthAnchor.constraint(equalTo:body.widthAnchor).isActive=true}
-        pdf.setContentHuggingPriority(.init(1),for:.vertical)
+        let preview=NSView()
+        pageIndicator=PageIndicatorView();let badge=pageIndicator as! PageIndicatorView
+        badge.material = .hudWindow;badge.blendingMode = .withinWindow;badge.state = .active
+        badge.wantsLayer=true;badge.layer?.cornerRadius=8;badge.layer?.masksToBounds=true
+        badge.addSubview(pageLabel);pageLabel.translatesAutoresizingMaskIntoConstraints=false
+        pageLabel.font = .monospacedDigitSystemFont(ofSize:11,weight:.medium)
+        pageLabel.setAccessibilityLabel("PDF page number")
+        for child in [pdf,badge] as [NSView] {preview.addSubview(child);child.translatesAutoresizingMaskIntoConstraints=false}
+        NSLayoutConstraint.activate([pdf.leadingAnchor.constraint(equalTo:preview.leadingAnchor),pdf.trailingAnchor.constraint(equalTo:preview.trailingAnchor),pdf.topAnchor.constraint(equalTo:preview.topAnchor),pdf.bottomAnchor.constraint(equalTo:preview.bottomAnchor),badge.centerXAnchor.constraint(equalTo:preview.centerXAnchor),badge.bottomAnchor.constraint(equalTo:preview.bottomAnchor,constant:-14),pageLabel.leadingAnchor.constraint(equalTo:badge.leadingAnchor,constant:12),pageLabel.trailingAnchor.constraint(equalTo:badge.trailingAnchor,constant:-12),pageLabel.topAnchor.constraint(equalTo:badge.topAnchor,constant:6),pageLabel.bottomAnchor.constraint(equalTo:badge.bottomAnchor,constant:-6)])
+        badge.isHidden=true
+        let body=NSStackView(views:[bar,viewing,preview]);body.orientation = .vertical;body.spacing=0;body.distribution = .fill
+        for child in [bar,viewing,preview] {child.widthAnchor.constraint(equalTo:body.widthAnchor).isActive=true}
+        preview.setContentHuggingPriority(.init(1),for:.vertical)
         return body
     }
     func makeLog() {
@@ -406,21 +415,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         logHeight=logBox.heightAnchor.constraint(equalToConstant:0);logHeight.isActive=true
         logBox.isHidden=true
     }
-    func numberOfRows(in tableView:NSTableView)->Int { tableView === fileTable ? files.count : outline.count }
+    func numberOfRows(in tableView:NSTableView)->Int { tableView === fileTable ? sidebarRows.count : outline.count }
+    func tableView(_ tableView:NSTableView,heightOfRow row:Int)->CGFloat {
+        tableView === fileTable && sidebarRows.indices.contains(row) && sidebarRows[row].pending && pendingCreation?.error != nil ? 53 : 31
+    }
     func tableView(_ t:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView? {
         let cell=NSTableCellView(); let title=label("",size:12)
         title.lineBreakMode = .byTruncatingMiddle;title.setContentCompressionResistancePriority(.defaultLow,for:.horizontal);title.translatesAutoresizingMaskIntoConstraints=false
         cell.addSubview(title); cell.textField=title
         if t === fileTable {
-            let url=files[row]
-            let symbol=projectImageExtensions.contains(url.pathExtension.lowercased()) ? "photo" : (url.pathExtension.lowercased() == "pdf" ? "doc.richtext" : (url == main ? "doc.text.fill" : "doc"))
-            let icon=NSImageView(image:NSImage(systemSymbolName:symbol,accessibilityDescription:nil)!)
-            icon.contentTintColor=url == main ? accent : .secondaryLabelColor
-            icon.translatesAutoresizingMaskIntoConstraints=false; cell.addSubview(icon)
-            title.stringValue=relative(url)+(url == main ? "  •" : "")
-            NSLayoutConstraint.activate([icon.leadingAnchor.constraint(equalTo:cell.leadingAnchor,constant:6),icon.widthAnchor.constraint(equalToConstant:15),
-                icon.centerYAnchor.constraint(equalTo:cell.centerYAnchor),title.leadingAnchor.constraint(equalTo:icon.trailingAnchor,constant:7)])
-            title.toolTip=url.path
+            return sidebarCell(row:row)
         } else {
             title.stringValue=outline[row].0;title.toolTip=outline[row].0
             title.leadingAnchor.constraint(equalTo:cell.leadingAnchor,constant:10).isActive=true
@@ -430,7 +434,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func tableViewSelectionDidChange(_ notification:Notification) {
         guard !changing, let table=notification.object as? NSTableView else { return }
-        if table === fileTable, table.selectedRow >= 0, table.selectedRow < files.count { selectFile(files[table.selectedRow]) }
+        if table === fileTable, sidebarRows.indices.contains(table.selectedRow) {
+            let row=sidebarRows[table.selectedRow]
+            if row.pending {focusCreationField()} else if row.directory {toggleSidebarFolder(row.url)} else {selectFile(row.url)}
+        }
         if table === outlineTable, table.selectedRow >= 0, table.selectedRow < outline.count { goLine(outline[table.selectedRow].1) }
     }
     func relative(_ url:URL)->String {
@@ -438,7 +445,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         return url.path.hasPrefix(p.path+"/") ? String(url.path.dropFirst(p.path.count+1)) : url.lastPathComponent
     }
     func sourceFiles(_ root:URL)->[URL] {
-        let allowed:Set<String>=["tex","bib","sty","cls","txt","md","m","csv","pdf","png","jpg","jpeg"]
         guard let e=fm.enumerator(at:root,includingPropertiesForKeys:[.isDirectoryKey,.isSymbolicLinkKey],options:[.skipsHiddenFiles]) else {return []}
         var result:[URL]=[]
         for case let url as URL in e {
@@ -446,7 +452,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             // A link to a file outside the project isn't the project's: editing and saving it
             // would change that outside file.
             if values?.isSymbolicLink == true,!isInsideProject(url,root:root) {continue}
-            if allowed.contains(url.pathExtension.lowercased()),values?.isDirectory != true {result.append(url)}
+            if values?.isDirectory != true {result.append(url)}
             if result.count >= 3000 { break }
         }
         return result.sorted { a,b in
@@ -457,9 +463,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func snapshot(_ root:URL)->[String:String] {
         var values:[String:String]=[:]
-        let allowed:Set<String>=["tex","bib","sty","cls","txt","md","m","csv","pdf","png","jpg","jpeg","eps"]
         guard let e=fm.enumerator(at:root,includingPropertiesForKeys:[.contentModificationDateKey,.fileSizeKey],options:[.skipsHiddenFiles]) else{return values}
-        for case let u as URL in e where allowed.contains(u.pathExtension.lowercased()) {
+        for case let u as URL in e {
+            guard isInsideProject(u,root:root) else{e.skipDescendants();continue}
             if let v=try? u.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey]) {
                 values[u.path]="\(v.contentModificationDate?.timeIntervalSince1970 ?? 0)-\(v.fileSize ?? 0)"
             }
@@ -469,12 +475,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func refreshFiles() {
         guard let project=project else{return}
-        files=sourceFiles(project); changing=true; fileTable.reloadData(); mainPopup.removeAllItems()
-        let tex=files.filter{$0.pathExtension == "tex"}
-        mainPopup.addItems(withTitles:tex.map{relative($0)})
-        if let main=main,let idx=tex.firstIndex(of:main){mainPopup.selectItem(at:idx)}
-        if let current=current,let idx=files.firstIndex(where:{$0.standardizedFileURL.path == current.standardizedFileURL.path}){fileTable.selectRowIndexes(IndexSet(integer:idx),byExtendingSelection:false)}
-        changing=false
+        files=sourceFiles(project);refreshSidebar()
     }
     /// Opens a folder (or the folder of a .tex file). Folders the user opens become trusted, so
     /// an agent may reopen them later without asking (see agentOpenProject).
@@ -486,6 +487,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         catch {alert("Could not open project",error.localizedDescription);return}
         if !byAgent {trustProject(root)}
         compiler?.cancel(); session=UUID(); buildAgain=false; missingPackages=[]; downloadNextBuild=false; updateInstallBar()
+        cancelProjectCreation();expandedFolders.removeAll()
         project=root
         files=sourceFiles(project!)
         let manifest=projectManifest.flatMap{try? Data(contentsOf:$0)}.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:String]}
@@ -494,27 +496,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let savedMain=manifest?["main"].map{project!.appendingPathComponent($0)}.flatMap{$0.pathExtension.lowercased() == "tex" && isInsideProject($0,root:root) ? $0 : nil}
         engine=manifest?["engine"].flatMap(TeXEngine.init(rawValue:)) ?? (manifest == nil ? availableDefaultEngine : .builtin); fillEngineMenu()
         main = !isDir.boolValue && url.pathExtension == "tex" ? url :
-            (savedMain.flatMap{fm.fileExists(atPath:$0.path) ? $0 : nil} ?? files.first{ (try? String(contentsOf:$0,encoding:.utf8))?.contains("\\documentclass") == true && $0.pathExtension == "tex" } ?? files.first{$0.pathExtension == "tex"})
-        current=nil;dirty=false;loadedText="";lastBuildResult=nil;issueList=[];savedLog="";lastCompiledRevision = -1;pendingForward=nil;syncRequest=UUID();pendingExport=false;exportedPDF=nil;lastGoodPDF=nil;exportButton?.isEnabled=false;pdf.document=nil;viewingFile=nil;viewingBar?.isHidden=true;updatePage()
+            (savedMain.flatMap{fm.fileExists(atPath:$0.path) ? $0 : nil} ?? files.first{ $0.pathExtension == "tex" && (try? String(contentsOf:$0,encoding:.utf8))?.contains("\\documentclass") == true } ?? files.first{$0.pathExtension == "tex"})
+        current=nil;dirty=false;loadedText="";lastBuildResult=nil;issueList=[];savedLog="";lastCompiledRevision = -1;pendingForward=nil;syncRequest=UUID();pendingExport=false;exportedPDF=nil;lastGoodPDF=nil;exportMenuItem?.isEnabled=false;pdf.document=nil;viewingFile=nil;viewingBar?.isHidden=true;updatePage()
         projectTitle.stringValue=project!.lastPathComponent; window.title="\(project!.lastPathComponent) — Bivio"
         window.representedURL=project; prefs.set(project!.path,forKey:"lastProject")
         refreshFiles()
         if let main=main {selectFile(main)} else if let first=files.first(where:{!isProjectPreviewFile($0)}) {selectFile(first)} else {setEditor(""); fileTitle.stringValue="No source file"}
         fingerprints=snapshot(project!); storeManifest()
-        if let main=main {exportButton.toolTip="Save \(main.deletingPathExtension().lastPathComponent).pdf beside \(main.lastPathComponent)"}
+        if let main=main {exportMenuItem.toolTip="Save \(main.deletingPathExtension().lastPathComponent).pdf beside \(main.lastPathComponent)"}
         status.stringValue="\(project!.lastPathComponent)"
         if main != nil {requestBuild()}
     }
     func selectFile(_ url:URL) {
         if isProjectPreviewFile(url) {openProjectPreview(url);return}
-        guard current?.standardizedFileURL.path != url.standardizedFileURL.path else{return}
+        guard current?.standardizedFileURL.path != url.standardizedFileURL.path else{revealSidebarFile(url);return}
         guard saveCurrent() else{refreshFiles();return}
         do {
             let source=try String(contentsOf:url,encoding:.utf8)
             current=url; loadedText=source; dirty=false; setEditor(source)
             fileTitle.stringValue=relative(url); updateOutline(); updateCursor()
             changing=true
-            if let idx=files.firstIndex(where:{$0.standardizedFileURL.path == url.standardizedFileURL.path}){fileTable.selectRowIndexes(IndexSet(integer:idx),byExtendingSelection:false)}
+            revealSidebarFile(url)
             changing=false
         } catch {alert("Could not open file",error.localizedDescription)}
     }
@@ -527,6 +529,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         else {document=nil}
         guard let document else {status.stringValue="Could not show \(url.lastPathComponent): it isn't a readable PDF or image";return}
         viewingFile=url; pdf.document=document; pdf.autoScales=true; updatePage()
+        revealSidebarFile(url)
         viewingLabel.stringValue="Showing \(relative(url))"; viewingBar.isHidden=false
         status.stringValue="Showing \(url.lastPathComponent)"
     }
@@ -536,9 +539,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         pdf.document=lastGoodPDF.flatMap{PDFDocument(url:$0)}
         if zoomFit {pdf.autoScales=true}
         updatePage()
-        if let current=current,let idx=files.firstIndex(where:{$0.standardizedFileURL.path == current.standardizedFileURL.path}) {
-            changing=true;fileTable.selectRowIndexes(IndexSet(integer:idx),byExtendingSelection:false);changing=false
-        }
+        if let current=current {revealSidebarFile(current)}
     }
     func setEditor(_ text:String) {
         changing=true; editor.string=text;editor.setSelectedRange(NSRange(location:0,length:0)); editor.highlight(); editor.undoManager?.removeAllActions()
@@ -629,7 +630,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         do {builds=try projectBuildsFolder(in:project)} catch {status.stringValue=error.localizedDescription;return}
         isBuilding=true; buildAgain=false; let token=session; let buildRevision=revision
         packageBrowser?.updateStatus()   // Install and Uninstall wait while a build runs
-        buildButton.title="Compiling…"; buildButton.isEnabled=false; cancelButton.isHidden=false; progress.startAnimation(nil)
+        compileMenuItem.isEnabled=false;stopMenuItem.isEnabled=true;progress.startAnimation(nil)
         status.stringValue="Compiling \(relative(main))…"
         let output=builds.appendingPathComponent(UUID().uuidString)
         let allowDownloads=downloadNextBuild; downloadNextBuild=false
@@ -645,9 +646,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             let missing=result.success || result.cancelled ? [] : inventory.missing(projectFiles:projectFiles,log:result.log,fromLogOnly:texEngine != .builtin,onCTAN:{catalog?.owner(of:$0) != nil})
             DispatchQueue.main.async {
                 guard let self=self else{return}
-                self.isBuilding=false; self.buildButton.title="Recompile"; self.buildButton.isEnabled=true
+                self.isBuilding=false;self.compileMenuItem.isEnabled=true
                 self.packageBrowser?.updateStatus()
-                self.cancelButton.isHidden=true; self.progress.stopAnimation(nil)
+                self.stopMenuItem.isEnabled=false;self.progress.stopAnimation(nil)
                 if !added.isEmpty,let catalog=self.catalog {self.ledger.record(newFiles:added,catalog:catalog)}
                 if token == self.session {
                     if !result.cancelled {self.missingPackages=missing}
@@ -656,9 +657,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                     self.renderLog()
                     if result.success,let u=result.pdf,self.viewingFile != nil {
                         // A project file is on show: keep it there; Back to Document PDF shows this build.
-                        self.lastGoodPDF=u;self.lastCompiledRevision=buildRevision;self.exportButton.isEnabled=true
+                        self.lastGoodPDF=u;self.lastCompiledRevision=buildRevision;self.exportMenuItem.isEnabled=true
                         self.status.stringValue="PDF updated • Click Back to Document PDF to see it"
-                        self.logButton.title=result.issues.isEmpty ? "Build Log" : "Warnings (\(result.issues.count))"
+                        self.logMenuItem.toolTip=result.issues.isEmpty ? "Build Log" : "Warnings (\(result.issues.count))"
                     } else if result.success,let u=result.pdf,let document=PDFDocument(url:u) {
                         let oldPage=self.pdf.currentPage.flatMap{self.pdf.document?.index(for:$0)} ?? 0
                         let oldScale=self.pdf.scaleFactor
@@ -668,22 +669,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                             if let point=oldPoint {self.pdf.go(to:PDFDestination(page:page,at:point))} else {self.pdf.go(to:page)}
                         }
                         if self.zoomFit {self.pdf.autoScales=true} else {self.pdf.autoScales=false; self.pdf.scaleFactor=oldScale}
-                        self.lastGoodPDF=u;self.lastCompiledRevision=buildRevision;self.exportButton.isEnabled=true; self.updatePage()
+                        self.lastGoodPDF=u;self.lastCompiledRevision=buildRevision;self.exportMenuItem.isEnabled=true; self.updatePage()
                         self.status.stringValue=allowDownloads ? "Installed \(installing.joined(separator:", ")) • PDF updated" : String(format:"PDF updated • %.2f s",result.seconds)
-                        self.logButton.title=result.issues.isEmpty ? "Build Log" : "Warnings (\(result.issues.count))"
+                        self.logMenuItem.toolTip=result.issues.isEmpty ? "Build Log" : "Warnings (\(result.issues.count))"
                     } else if result.cancelled {
                         self.status.stringValue="Compilation stopped • Last successful PDF kept"
-                        self.logButton.title="Build Log"
+                        self.logMenuItem.toolTip="Build Log"
                         self.pendingForward=nil
                         if self.pendingExport {self.pendingExport=false;self.status.stringValue="PDF not exported — compilation stopped"}
                     } else if !missing.isEmpty {
                         self.status.stringValue=allowDownloads ? "Could not install every package • Check your internet connection" : "Packages needed • Click Install to download them"
-                        self.logButton.title="Build Errors"
+                        self.logMenuItem.toolTip="Build Errors"
                         self.pendingForward=nil
                         if self.pendingExport {self.pendingExport=false;self.status.stringValue="PDF not exported — install the missing packages first"}
                     } else {
                         self.status.stringValue="Build failed • Last successful PDF kept"
-                        self.logButton.title="Build Errors"; self.setLogVisible(true)
+                        self.logMenuItem.toolTip="Build Errors"; self.setLogVisible(true)
                         self.pendingForward=nil
                         if self.pendingExport {self.pendingExport=false;self.status.stringValue="PDF not exported — fix the build errors first"}
                     }
@@ -733,6 +734,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         editor.setSelectedRange(range);editor.scrollRangeToVisible(range);window.makeFirstResponder(editor)
     }
     func updatePage() {
+        pageIndicator?.isHidden = !prefs.bool(forKey:"showPageNumber") || pdf.document == nil
         guard let document=pdf.document else {pageLabel.stringValue="No PDF yet";return}
         let index=pdf.currentPage.map{document.index(for:$0)+1} ?? 1
         pageLabel.stringValue="\(index) / \(document.pageCount)"
@@ -764,24 +766,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             } catch {alert("Could not create project",error.localizedDescription)}
         }
     }
-    @objc func newFile() {
-        guard let project=project,saveCurrent() else{return}
-        let panel=NSSavePanel();panel.directoryURL=project;panel.nameFieldStringValue="section.tex";panel.title="New Project File"
-        if panel.runModal() == .OK,let url=panel.url {
-            do {
-                if fm.fileExists(atPath:url.path) {alert("File already exists","Open it from the project list instead of replacing it.");return}
-                try "".write(to:url,atomically:true,encoding:.utf8);refreshFiles();selectFile(url)
-            } catch {alert("Could not create file",error.localizedDescription)}
-        }
-    }
+    @objc func newFile() {beginProjectCreation(folder:false)}
+    @objc func newFolder() {beginProjectCreation(folder:true)}
     @objc func saveAction() {let changed=dirty;if saveCurrent(),changed,auto.state == .on{requestBuild()}}
     @objc func compileAction() {requestBuild()}
     @objc func cancelBuild() {guard isBuilding else{return};buildAgain=false;compiler.cancel();status.stringValue="Stopping compilation…"}
+    @objc func toggleAutoCompile() {auto.state = auto.state == .on ? .off : .on;autoChanged()}
     @objc func autoChanged() {prefs.set(auto.state == .on,forKey:"auto");if auto.state == .on{requestBuild()}}
-    @objc func mainChanged() {
-        let tex=files.filter{$0.pathExtension == "tex"};let i=mainPopup.indexOfSelectedItem
-        guard i>=0,i<tex.count,saveCurrent() else{refreshFiles();return};main=tex[i];revision += 1;storeManifest();refreshFiles();requestBuild()
-    }
     @objc func exportPDF() {
         guard main != nil,saveCurrent() else{return}
         // Export must include the latest edit, even when Auto is off or a build is active.
@@ -807,22 +798,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         if let target=target,fm.fileExists(atPath:target.path) {NSWorkspace.shared.activateFileViewerSelecting([target])}
     }
     func setLogVisible(_ visible:Bool) {
+        logMenuItem.state=visible ? .on : .off
         logVisible=visible;logBox.isHidden = !visible
         logHeight.constant=visible ? 200 : 0
         window.contentView?.layoutSubtreeIfNeeded()
     }
+    @objc func togglePageNumber() {prefs.set(!prefs.bool(forKey:"showPageNumber"),forKey:"showPageNumber");pageNumberMenuItem.state=prefs.bool(forKey:"showPageNumber") ? .on : .off;updatePage()}
     @objc func toggleLog() {setLogVisible(!logVisible)}
     @objc func zoomIn(){zoomFit=false;pdf.autoScales=false;pdf.zoomIn(nil)}
     @objc func zoomOut(){zoomFit=false;pdf.autoScales=false;pdf.zoomOut(nil)}
     @objc func fitPDF(){zoomFit=true;pdf.autoScales=true}
     @objc func revealProject(){if let project=project{NSWorkspace.shared.activateFileViewerSelecting([project])}}
-    @objc func snippetPopup(_ sender:NSPopUpButton){let n=sender.indexOfSelectedItem-1;sender.selectItem(at:0);if n>=0{insertSnippetIndex(n)}}
-    @objc func insertSnippet(_ sender:NSMenuItem){insertSnippetIndex(sender.tag)}
-    func insertSnippetIndex(_ index:Int) {
-        let ids=["section","equation","figure","list","table"]
-        guard ids.indices.contains(index) else{return};performLatexCommand(ids[index])
-    }
-
     func openExample(_ name:String) {
         guard saveCurrent() else{return}
         let dest=support.appendingPathComponent("Projects/\(name)")
@@ -836,7 +822,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func welcomeExample(){openExample("Welcome")}
     @objc func sampleReportExample(){openExample("Sample Report")}
-    @objc func showHelp(){alert("Bivio Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project.")}
+    @objc func showHelp(){alert("Bivio Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project.")}
     @objc func about(){
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
         alert("Bivio", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")

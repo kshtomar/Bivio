@@ -3,7 +3,7 @@ import AppKit
 extension AppController {
     func agentSettingsValues()->[String:Any] {
         let p=EditorPreferences.load(prefs)
-        return ["font_name":p.fontName,"font_size":p.fontSize,"color_scheme":p.scheme,"line_spacing":p.lineHeight,"package_reading_size":Double(packageReadingSize),"default_engine":defaultEngine.rawValue,"project_engine":engine.rawValue,"auto":auto.state == .on,
+        return ["font_name":p.fontName,"font_size":p.fontSize,"color_scheme":p.scheme,"line_spacing":p.lineHeight,"package_reading_size":Double(packageReadingSize),"default_engine":defaultEngine.rawValue,"project_engine":engine.rawValue,"auto":auto.state == .on,"show_page_number":prefs.bool(forKey:"showPageNumber"),
                 "shortcuts":LatexShortcut.all.map{item -> [String:Any] in let b=shortcutBinding(item.id);return ["command":item.id,"key":b.key,"modifiers":agentModifierNames(b.flags)]}]
     }
     func agentSettingsHash()->String {
@@ -16,7 +16,7 @@ extension AppController {
     func agentSettings()->[String:Any] {
         ["values":agentSettingsValues(),"settings_sha256":agentSettingsHash(),"session_id":session.uuidString,
          "choices":["fonts":["System Monospaced"]+NSFontManager.shared.availableFonts.filter{NSFont(name:$0,size:13)?.isFixedPitch == true}.sorted(),"color_schemes":EditorPreferences.schemes,"font_size_min":10,"font_size_max":32,"line_spacing":[1,1.25,1.5,2],"available_engines":TeXEngine.allCases.filter{$0 == .builtin || texLive?.has($0) == true}.map(\.rawValue)],
-         "scopes":["project_engine":"current project","auto":"app","default_engine":"new projects; existing project settings take precedence","appearance":"all projects","shortcuts":"app"]]
+         "scopes":["project_engine":"current project","auto":"app","show_page_number":"app","default_engine":"new projects; existing project settings take precedence","appearance":"all projects","shortcuts":"app"]]
     }
     func agentCheckSettings(_ args:[String:Any])throws {
         guard args["expected_settings_sha256"] as? String == agentSettingsHash() else {throw AgentError("SETTINGS_CONFLICT","Settings changed; call get_settings again before updating")}
@@ -43,7 +43,7 @@ extension AppController {
         case "set_settings":
             try agentCheckSettings(args)
             guard let patch=args["settings"] as? [String:Any],!patch.isEmpty else{throw AgentError("INVALID_ARGUMENT","Provide a nonempty settings patch")}
-            let allowed:Set<String>=["font_name","font_size","color_scheme","line_spacing","package_reading_size","default_engine","project_engine","auto"]
+            let allowed:Set<String>=["font_name","font_size","color_scheme","line_spacing","package_reading_size","default_engine","project_engine","auto","show_page_number"]
             guard Set(patch.keys).isSubset(of:allowed) else{throw AgentError("INVALID_ARGUMENT","Unknown setting")}
             var appearance=EditorPreferences.load(prefs)
             if let name=patch["font_name"] {guard let name=name as? String,name == "System Monospaced" || NSFont(name:name,size:13)?.isFixedPitch == true else{throw AgentError("INVALID_ARGUMENT","Choose an installed monospaced font from get_settings")};appearance.fontName=name}
@@ -63,6 +63,7 @@ extension AppController {
             }
             let defaults=try choice("default_engine"),projectChoice=try choice("project_engine")
             if patch["auto"] != nil && !(patch["auto"] is Bool) {throw AgentError("INVALID_ARGUMENT","auto must be boolean")}
+            if patch["show_page_number"] != nil && !(patch["show_page_number"] is Bool) {throw AgentError("INVALID_ARGUMENT","show_page_number must be boolean")}
             if projectChoice != nil {guard !isBuilding,!isInstalling else{throw AgentError("BUILDING","Wait before changing the project compiler")}}
             if patch["auto"] != nil || projectChoice != nil {try agentSafeSave()}
             if !Set(patch.keys).isDisjoint(with:["font_name","font_size","color_scheme","line_spacing"]) {prefs.set(try JSONEncoder().encode(appearance),forKey:EditorPreferences.key);applyEditorPreferences()}
@@ -70,6 +71,7 @@ extension AppController {
             if let defaults {prefs.set(defaults.rawValue,forKey:"defaultCompiler")}
             if let projectChoice {_ = setEngine(projectChoice)}
             if let value=patch["auto"] as? Bool {auto.state=value ? .on : .off;autoChanged()}
+            if let value=patch["show_page_number"] as? Bool {prefs.set(value,forKey:"showPageNumber");pageNumberMenuItem.state=value ? .on : .off;updatePage()}
             fillDefaultEngineMenu();editorSettings?.sync();done(.success(agentSettings()))
         case "list_shortcuts":
             done(.success(["shortcuts":LatexShortcut.all.map{item -> [String:Any] in let binding=shortcutBinding(item.id);return ["command":item.id,"title":item.title,"description":item.detail,"key":binding.key,"modifiers":agentModifierNames(binding.flags),"display":binding.title,"default_key":item.defaultBinding.key,"default_modifiers":agentModifierNames(item.defaultBinding.flags)]},"settings_sha256":agentSettingsHash()]))

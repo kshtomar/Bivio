@@ -55,7 +55,7 @@ final class FileActionTestRunner {
         let current=app.current,source=app.editor.string
         app.selectFile(added)
         try require(app.current == current && app.editor.string == source,"Image selection loaded binary data into source editor")
-        let row=app.files.firstIndex{$0.path == added.path}!
+        let row=app.sidebarRow(for:added)!
         let menu=app.fileContextMenu(for:row)!
         try require(menu.items.contains{$0.title == "Rename…"} && menu.items.contains{$0.title == "File Info…"},"Image context actions missing")
         let original=try Data(contentsOf:added)
@@ -70,7 +70,7 @@ final class FileActionTestRunner {
             let main=app.main!
             app.writeExport();let pdf=app.exportedPDF!
             let current=app.current,source=app.editor.string
-            let row=app.files.firstIndex(where:{$0.path == pdf.path})!
+            let row=app.sidebarRow(for:pdf)!
             let menu=app.fileContextMenu(for:row)!
             try require(menu.items.contains{$0.title == "Rename…"} && menu.items.contains{$0.title == "File Info…"},"PDF menu missing requested actions")
             try require(menu.items.filter{!$0.isSeparatorItem}.allSatisfy{($0.representedObject as? URL)?.path == pdf.path},"Menu targeted selected source instead of clicked PDF")
@@ -92,7 +92,7 @@ final class FileActionTestRunner {
             do {try app.renameProjectFile(copy,to:"../escape.pdf");throw NSError(domain:"Test",code:1,userInfo:[NSLocalizedDescriptionKey:"Invalid path accepted"])} catch ProjectFileError.invalidName {}
             record("Duplicate preserves bytes with unique names; conflicting names and path escapes are rejected")
             // Delete: in the menu, moves to the Trash, leaves the open source alone.
-            try require(app.fileContextMenu(for:app.files.firstIndex(where:{$0.path == second.path})!)!.items.contains{$0.title == "Delete"},"Delete missing from right-click menu")
+            try require(app.fileContextMenu(for:app.sidebarRow(for:second)!)!.items.contains{$0.title == "Delete"},"Delete missing from right-click menu")
             app.selectFile(second)
             try require(app.viewingFile?.path == second.path,"PDF not shown before delete")
             let trashedPDF=try app.deleteProjectFile(second)
