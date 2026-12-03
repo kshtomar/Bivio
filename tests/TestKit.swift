@@ -5,7 +5,7 @@ import PDFKit
 // with the source files it covers, in TestRegistry.swift.
 
 func require(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
-    if try !condition() { throw NSError(domain: "LaTeXWorkbenchTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
+    if try !condition() { throw NSError(domain: "BivioTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
 }
 
 /// One suite's results: PASS, FAIL and NOTE lines, echoed to stdout and kept in

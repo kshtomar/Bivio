@@ -13,7 +13,7 @@ func agentDigest(_ text:String)->String {SHA256.hash(data:Data(text.utf8)).map{S
 
 extension AppController {
     func agentState()->[String:Any] {
-        var value:[String:Any]=["app":"LaTeX Workbench","api_version":1,"session_id":session.uuidString,"revision":revision,"dirty":dirty,"building":isBuilding,"auto":auto.state == .on,"selection":["start_utf16":editor.selectedRange().location,"length_utf16":editor.selectedRange().length],"bridge":agentBridge?.path ?? "","build_generation":agentBuildGeneration,"engine":engine.rawValue,"engines":TeXEngine.allCases.filter{$0 == .builtin || texLive?.has($0) == true}.map(\.rawValue)]
+        var value:[String:Any]=["app":"Bivio","api_version":1,"session_id":session.uuidString,"revision":revision,"dirty":dirty,"building":isBuilding,"auto":auto.state == .on,"selection":["start_utf16":editor.selectedRange().location,"length_utf16":editor.selectedRange().length],"bridge":agentBridge?.path ?? "","build_generation":agentBuildGeneration,"engine":engine.rawValue,"engines":TeXEngine.allCases.filter{$0 == .builtin || texLive?.has($0) == true}.map(\.rawValue)]
         value["project_path"]=project?.path ?? NSNull();value["main_file"]=main.map{relative($0)} ?? NSNull()
         value["open_file"]=current.map{relative($0)} ?? NSNull()
         value["editor_sha256"]=current == nil ? NSNull() : agentDigest(editor.string)
@@ -55,7 +55,7 @@ extension AppController {
         if let value=value,value.split(separator:"/",omittingEmptySubsequences:false).contains("..") {throw AgentError("OUTSIDE_PROJECT","Parent traversal is not allowed in project file paths")}
         let file=agentPath(value,exists:exists),resolved=try agentCanonicalPath(file)
         let root=try agentCanonicalPath(project)
-        guard resolved.hasPrefix(root+"/"),!resolved.dropFirst(root.count+1).split(separator:"/").contains(where:{[".workbench",".folio"].contains(String($0))}) else {throw AgentError("OUTSIDE_PROJECT","File must be inside the open project, outside internal .workbench files")}
+        guard resolved.hasPrefix(root+"/"),!resolved.dropFirst(root.count+1).split(separator:"/").contains(where:{projectDataFolders.contains(String($0))}) else {throw AgentError("OUTSIDE_PROJECT","File must be inside the open project, outside internal .bivio files")}
         if exists {
             var directory:ObjCBool=false
             guard fm.fileExists(atPath:file.path,isDirectory:&directory),!directory.boolValue else{throw AgentError("NOT_FOUND","Project file does not exist")}
@@ -78,7 +78,7 @@ extension AppController {
         return ["path":relative(file),"text":text,"sha256":agentDigest(text),"source":active ? "editor" : "disk","dirty":active && dirty,"session_id":session.uuidString,"revision":revision,"offset_encoding":"UTF-16"]
     }
     func agentSafeSave()throws {
-        if dirty,let current=current,let disk=try? String(contentsOf:current,encoding:.utf8),disk != loadedText {throw AgentError("DISK_CONFLICT","The open file changed on disk. Resolve it in Workbench before saving or switching files")}
+        if dirty,let current=current,let disk=try? String(contentsOf:current,encoding:.utf8),disk != loadedText {throw AgentError("DISK_CONFLICT","The open file changed on disk. Resolve it in Bivio before saving or switching files")}
         guard saveCurrent(interactive:false) else{throw AgentError("SAVE_FAILED","Could not save the current file; no dialog was opened")}
     }
     func agentCheckSession(_ args:[String:Any])throws {
@@ -135,14 +135,14 @@ extension AppController {
                 let url=URL(fileURLWithPath:path);var directory:ObjCBool=false
                 guard fm.fileExists(atPath:path,isDirectory:&directory),directory.boolValue || url.pathExtension.lowercased() == "tex" else{throw AgentError("NOT_FOUND","Choose an existing project directory or .tex file")}
                 let root=directory.boolValue ? url : url.deletingLastPathComponent()
-                guard !agentForbiddenProjectRoot(root) else{throw AgentError("FOLDER_NOT_ALLOWED","Agents can't open this folder as a project (a system, home, Library or hidden folder). Ask the user to open it in Workbench.")}
+                guard !agentForbiddenProjectRoot(root) else{throw AgentError("FOLDER_NOT_ALLOWED","Agents can't open this folder as a project (a system, home, Library or hidden folder). Ask the user to open it in Bivio.")}
                 let open={[self] in
                     do {try agentSafeSave();try migrateProjectStorage(in:root);openProject(url,byAgent:true);done(.success(agentState()))}
                     catch {done(.failure(error))}
                 }
                 if isTrustedProject(root) {open();return}
                 askToOpenForAgent(root){[self] allowed in
-                    guard allowed else{done(.failure(AgentError("USER_DECLINED","The user didn't allow opening this folder. Ask them to open it in Workbench themselves.")));return}
+                    guard allowed else{done(.failure(AgentError("USER_DECLINED","The user didn't allow opening this folder. Ask them to open it in Bivio themselves.")));return}
                     trustProject(root);open()
                 }
             case "create_project":
@@ -253,14 +253,14 @@ extension AppController {
                     guard number>0,let page=pdf.document?.page(at:number-1),page.bounds(for:.mediaBox).contains(NSPoint(x:x,y:y)) else{throw AgentError("BAD_POSITION","Point is outside the PDF page")}
                     navigateToSource(page:page,point:NSPoint(x:x,y:y),completion:done)
                 }
-            default:throw AgentError("UNKNOWN_METHOD","Unknown Workbench method: \(method)")
+            default:throw AgentError("UNKNOWN_METHOD","Unknown Bivio method: \(method)")
             }
         } catch {done(.failure(error))}
     }
 }
 
 extension AppController {
-    /// Folders the user opened in Workbench, or allowed an agent to open. Agents open these
+    /// Folders the user opened in Bivio, or allowed an agent to open. Agents open these
     /// without asking; any other folder needs the user's OK first (askToOpenForAgent).
     func isTrustedProject(_ root:URL)->Bool {(prefs.stringArray(forKey:"trustedProjects") ?? []).contains(Sandbox.real(root))}
     func trustProject(_ root:URL) {
@@ -270,7 +270,7 @@ extension AppController {
     /// Folders an agent may never open or create a project in, even with the user's OK: the disk
     /// root, the home folder and the folders above it, system folders, hidden folders in the home
     /// folder (~/.ssh, ~/.config) and ~/Library, except its cloud-synced folders (iCloud Drive,
-    /// Dropbox and the like). The user can still open any of them in Workbench.
+    /// Dropbox and the like). The user can still open any of them in Bivio.
     func agentForbiddenProjectRoot(_ root:URL)->Bool {
         let path=Sandbox.real(root),home=Sandbox.real(URL(fileURLWithPath:NSHomeDirectory(),isDirectory:true))
         if path == "/" || (home+"/").hasPrefix(path+"/") {return true}
@@ -284,12 +284,12 @@ extension AppController {
         return false
     }
     /// Asks the user, in a sheet whose default button declines, whether an agent may open a
-    /// folder they haven't opened in Workbench.
+    /// folder they haven't opened in Bivio.
     func askToOpenForAgent(_ root:URL,_ answer:@escaping (Bool)->Void) {
         if let agentProjectApproval {agentProjectApproval(root,answer);return}
         let alert=NSAlert()
         alert.messageText="Let an agent open “\(root.lastPathComponent)”?"
-        alert.informativeText="An AI agent connected to Workbench wants to open \(root.path) as a project. It could then read the text files and PDFs in that folder, and Workbench would compile it. Allow this only if you asked the agent to work on this folder."
+        alert.informativeText="An AI agent connected to Bivio wants to open \(root.path) as a project. It could then read the text files and PDFs in that folder, and Bivio would compile it. Allow this only if you asked the agent to work on this folder."
         alert.addButton(withTitle:"Don't Open");alert.addButton(withTitle:"Open Project")
         NSApp.activate(ignoringOtherApps:true);window.makeKeyAndOrderFront(nil)
         alert.beginSheetModal(for:window){answer($0 == .alertSecondButtonReturn)}

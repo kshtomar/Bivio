@@ -1,18 +1,18 @@
 {
-  "name": "latex-workbench",
+  "name": "bivio",
   "version": "0.2.1",
-  "description": "Agent tools for the local LaTeX Workbench macOS app.",
+  "description": "Agent tools for the local Bivio macOS app.",
   "author": {
-    "name": "Local Workbench project"
+    "name": "Local Bivio project"
   },
   "interface": {
-    "displayName": "LaTeX Workbench",
+    "displayName": "Bivio",
     "shortDescription": "Control your local LaTeX app",
     "longDescription": "Control the live local LaTeX editor, compile/export PDFs, manage project files and settings, customize shortcuts, browse packages and look up handwritten symbols offline.",
-    "developerName": "Local Workbench project",
+    "developerName": "Local Bivio project",
     "category": "Productivity",
     "capabilities": [],
-    "defaultPrompt": "Use LaTeX Workbench to inspect my current project."
+    "defaultPrompt": "Use Bivio to inspect my current project."
   },
   "skills": "./skills",
   "mcpServers": "./.mcp.json",

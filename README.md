@@ -1,10 +1,12 @@
-# LaTeX Workbench — local LaTeX
+# Bivio — local LaTeX for macOS
 
-A free native macOS test app: local source editor, bundled Tectonic compiler, and native PDF preview. No browser, server, account, or subscription is needed for the editor.
+A free, native macOS LaTeX editor: local source editor, bundled Tectonic compiler, and native PDF preview, side by side. *Bivio* is Italian for a fork in the road, where two ways meet: your source and its PDF. No browser, server, account, or subscription is needed.
+
+Formerly LaTeX Workbench. Bivio moves the old app's settings, packages and projects' `.workbench` data over automatically the first time it starts.
 
 ## Open the installed app
 
-Open `~/Applications/LaTeX Workbench.app` in Finder, or search for LaTeX Workbench with Spotlight.
+Open `~/Applications/Bivio.app` in Finder, or search for Bivio with Spotlight.
 
 - **File → Open Sample Report** opens an editable copy of a short example report (equations, a table, code listings and figures). The bundled original is unchanged.
 - **File → Open Project or TeX File… (⌘O)** accepts either a project folder or the main `.tex` file.
@@ -18,9 +20,9 @@ Edits save after 0.8 seconds without typing. With **Auto** checked, saving trigg
 
 Compiling only ever uses packages that are already installed; nothing is downloaded on its own. When a build needs packages that aren't installed, a bar above the PDF lists all of them (the app reads every `\documentclass`, `\usepackage` and `\RequirePackage` in the project, so you see the whole list at once) and flags names the compiler doesn't offer, which are usually misspellings. Click **Install** to download them and recompile. The included welcome project and sample report compile from the packages that ship with the app. There is no Offline switch any more: builds never go online, and installing only happens when you click Install. No source-upload service is used; compilation runs locally.
 
-**Packages** (the box icon on the left) lists every LaTeX package in TeX Live. Install fetches one together with the packages it needs. Packages the built-in compiler's package set has come from there; the others (about a thousand, mostly newer ones) come from CTAN's TeX Live archive into `~/Library/Application Support/LaTeX Workbench/Packages`. Dependencies are the ones TeX Live lists plus any the package turns out to load, found by loading it in a test document. If a package still won't load, Install takes it out again and says why, for example that it needs a newer LaTeX than the built-in compiler has.
+**Packages** (the box icon on the left) lists every LaTeX package in TeX Live. Install fetches one together with the packages it needs. Packages the built-in compiler's package set has come from there; the others (about a thousand, mostly newer ones) come from CTAN's TeX Live archive into `~/Library/Application Support/Bivio/Packages`. Dependencies are the ones TeX Live lists plus any the package turns out to load, found by loading it in a test document. If a package still won't load, Install takes it out again and says why, for example that it needs a newer LaTeX than the built-in compiler has.
 
-**LaTeX Workbench → Settings… (⌘,)** contains **Compiler**, which picks the TeX engine for the project: **XeLaTeX (built-in)**, which ships with the app, or **pdfLaTeX**, **LuaLaTeX** and **XeLaTeX (TeX Live)** from a TeX Live installation on this Mac (MacTeX, `/usr/local/texlive`, Homebrew or `PATH`). Without TeX Live those three are shown but off, with a link to get MacTeX; the menu looks again each time it opens. The choice is saved in the project's `.workbench/project.json`. TeX Live engines run through `latexmk` when it is there, with SyncTeX and without shell escape, and also see the packages installed through Workbench (after TeX Live's own).
+**Bivio → Settings… (⌘,)** contains **Compiler**, which picks the TeX engine for the project: **XeLaTeX (built-in)**, which ships with the app, or **pdfLaTeX**, **LuaLaTeX** and **XeLaTeX (TeX Live)** from a TeX Live installation on this Mac (MacTeX, `/usr/local/texlive`, Homebrew or `PATH`). Without TeX Live those three are shown but off, with a link to get MacTeX; the menu looks again each time it opens. The choice is saved in the project's `.bivio/project.json`. TeX Live engines run through `latexmk` when it is there, with SyncTeX and without shell escape, and also see the packages installed through Bivio (after TeX Live's own).
 
 A failed build keeps the previous successful PDF. Open **Build log** to read compiler output, then click an error location to jump to its source. **Stop** cancels the active build. Runaway builds time out after 120 seconds. Use **Fit**, **+**, and **−** for PDF zoom; **⌘E** or **Export PDF** saves `main.pdf` beside `main.tex` (using the actual main-document filename). It compiles pending edits first, even when Auto is off. The exported PDF appears immediately in the Files sidebar and remains listed when you reopen the project. Click a PDF in Files to show it in the preview pane, in the same window, while your source stays in the editor; **Back to Document PDF** returns to the compiled PDF. File → Reveal Exported PDF in Finder locates it.
 
@@ -37,11 +39,11 @@ Renaming preserves the extension (adds it if omitted), rejects existing destinat
 ## Files and recovery
 
 - Source files stay in the project folder you opened.
-- Each saved file's preceding version is stored in `.workbench/backups/`, mirroring its relative path. This is a single previous version, not full history.
-- Temporary builds and logs live in `.workbench/builds/`. Older builds are pruned, while the currently displayed successful build is retained.
-- `.workbench/project.json` remembers the main document. Older `.folio` project data migrates automatically on opening; settings and recovery files are preserved, and conflicting files are never overwritten.
-- LaTeX Workbench's package cache and writable example copies live in `~/Library/Application Support/LaTeX Workbench/`.
-- If the current file changed externally while you have unsaved edits, LaTeX Workbench asks whether to reload or save your edits separately instead of silently overwriting it.
+- Each saved file's preceding version is stored in `.bivio/backups/`, mirroring its relative path. This is a single previous version, not full history.
+- Temporary builds and logs live in `.bivio/builds/`. Older builds are pruned, while the currently displayed successful build is retained.
+- `.bivio/project.json` remembers the main document. Older `.folio` project data migrates automatically on opening; settings and recovery files are preserved, and conflicting files are never overwritten.
+- Bivio's package cache and writable example copies live in `~/Library/Application Support/Bivio/`.
+- If the current file changed externally while you have unsaved edits, Bivio asks whether to reload or save your edits separately instead of silently overwriting it.
 
 The UI test project is disposable test material, but any edits you have made there are preserved. You may use File → Reveal Project in Finder to locate it.
 
@@ -51,7 +53,7 @@ This prototype targets Apple Silicon Macs with macOS 14 or newer. It uses Swift,
 
 See [BUILDING.md](BUILDING.md) for dependencies, building, safe installation, MCP/skill updates and the test workflow. Run `./scripts/build.sh` in this folder. The bootstrap script copies Tectonic from this Mac's existing runtime. It reuses an existing package seed; `TECTONIC_CACHE_SEED` can select another cache. Example projects are self-contained under `Examples/`. To bootstrap on another Mac, replace those two source paths with a Tectonic binary and its package cache. The installed app itself does not depend on Codex's runtime or those bootstrap paths.
 
-`build/LaTeX Workbench.app` is the build output. Signing is staged in a temporary directory to avoid cloud-folder metadata races; the installed copy in `~/Applications` is separately signed and verified. This personal build is ad-hoc signed, not Apple-notarized for distribution.
+`build/Bivio.app` is the build output. Signing is staged in a temporary directory to avoid cloud-folder metadata races; the installed copy in `~/Applications` is separately signed and verified. This personal build is ad-hoc signed, not Apple-notarized for distribution.
 
 ## Test evidence and limits
 
@@ -68,13 +70,13 @@ Tectonic is a separate bundled open-source compiler: https://tectonic-typesettin
 A narrow bar down the left edge of the window has three icons: **Editor** (a page: files, source and PDF; selected when the app opens) **Packages** (a box: the package browser), and **Symbols** (a function symbol: handwriting lookup). Hover over an icon to see its name. One click switches between them, all in the same window; File → Editor (⌘1) and File → Packages (⌘2) do the same. Search by name or by what a package does (for example `coloured boxes` or `longtable`, which is found inside the `tools` bundle), filter by topic, or show only installed packages. Each package shows its summary, whether it is installed, version, license, topics, the packages it needs, and its description.
 
 - **Install** downloads that one package and the files it needs. It is the only way the browser downloads anything.
-- **Uninstall** appears for packages you installed (with Install here or in the Install bar). It removes that package's files; packages it pulled in are listed separately and can be uninstalled on their own. Packages that ship with Workbench can't be uninstalled, so basic documents always compile. A green check beside a package's name means it is installed.
+- **Uninstall** appears for packages you installed (with Install here or in the Install bar). It removes that package's files; packages it pulled in are listed separately and can be uninstalled on their own. Packages that ship with Bivio can't be uninstalled, so basic documents always compile. A green check beside a package's name means it is installed.
 - **Import command** shows the line a document needs, such as `\usepackage{booktabs}` (or `\documentclass{…}` for a class).
 - In descriptions, LaTeX that produces something (maths, and commands that draw something such as `\fbox{…}`) is shown like a displayed equation: the code centred on its own line with its typeset result centred just beneath, before the text continues. Commands with nothing to show, such as `\footnote` or `\usepackage{…}`, stay in the sentence as small code chips. Previews are compiled from installed packages only; anything that can't be compiled shows as code alone.
 - **Add to Document** inserts `\usepackage{…}` after the open document's last `\usepackage` line (⌘Z undoes it) and refuses duplicates.
 - **View on CTAN** opens the package's ctan.org page in your web browser.
 
-The list comes from TeX Live's package database (3,950 LaTeX packages and classes, 2.2 MB); see `Vendor/TeXCatalog/UPSTREAM.md`. 2,905 of them are in Workbench's compiler; the others are newer and use the CTAN installation path when compatible with the selected compiler.
+The list comes from TeX Live's package database (3,950 LaTeX packages and classes, 2.2 MB); see `Vendor/TeXCatalog/UPSTREAM.md`. 2,905 of them are in Bivio's compiler; the others are newer and use the CTAN installation path when compatible with the selected compiler.
 
 ## Packages and images
 
@@ -93,7 +95,7 @@ PNG and PDF figures have been compiled and their embedded image/form objects ver
 
 ## Agent access and Codex skill
 
-Workbench has a local MCP interface with 34 tools for the live editor, source files, builds, exports, file actions and SyncTeX navigation. The Codex skill is installed as `$latex-workbench`, and the local plugin is `latex-workbench@latex-workbench-local`. Start with `get_state`; edits use the live buffer's hash and project session ID. See [MCP/README.md](MCP/README.md) for setup, tool behavior, connection details and limits. The skill includes a deterministic MCP client fallback when a chat has not loaded the native plugin tools. Screenshots are still used for visual UI review.
+Bivio has a local MCP interface with 34 tools for the live editor, source files, builds, exports, file actions and SyncTeX navigation. The Codex skill is installed as `$bivio`, and the local plugin is `bivio@bivio-local`. Start with `get_state`; edits use the live buffer's hash and project session ID. See [MCP/README.md](MCP/README.md) for setup, tool behavior, connection details and limits. The skill includes a deterministic MCP client fallback when a chat has not loaded the native plugin tools. Screenshots are still used for visual UI review.
 
 ## Draw a symbol
 
@@ -105,7 +107,7 @@ The catalog contains 1,098 symbols, with handwriting examples for 1,072. Matches
 
 ## Editor appearance
 
-Open **LaTeX Workbench → Settings… (⌘,)** to choose an installed monospace font, text size (10–32 pt), System/Light/Dark/Solarized color scheme, and line spacing. A sample previews each change, and the source editor updates immediately. These preferences are saved across projects and app restarts. Reset Editor Appearance restores the defaults. Editor appearance does not alter your LaTeX source or the PDF typography.
+Open **Bivio → Settings… (⌘,)** to choose an installed monospace font, text size (10–32 pt), System/Light/Dark/Solarized color scheme, and line spacing. A sample previews each change, and the source editor updates immediately. These preferences are saved across projects and app restarts. Reset Editor Appearance restores the defaults. Editor appearance does not alter your LaTeX source or the PDF typography.
 
 Settings also includes **Default compiler** (initially the bundled XeLaTeX) for new projects, and **Project compiler** for the current project. Existing projects retain their own compiler. If the default requires a TeX Live installation that is absent on this Mac, new projects use the bundled compiler.
 

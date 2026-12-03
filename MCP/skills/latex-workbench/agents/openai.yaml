@@ -1,4 +1,0 @@
-interface:
-  display_name: "LaTeX Workbench"
-  short_description: "Edit and compile in your local LaTeX app"
-  default_prompt: "Use $latex-workbench to inspect my current project and help edit my document."

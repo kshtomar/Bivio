@@ -1,11 +1,11 @@
 {
-  "name": "latex-workbench-local",
+  "name": "bivio-local",
   "plugins": [
     {
-      "name": "latex-workbench",
+      "name": "bivio",
       "source": {
         "source": "local",
-        "path": "./plugins/latex-workbench"
+        "path": "./plugins/bivio"
       }
     }
   ]

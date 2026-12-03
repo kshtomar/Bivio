@@ -10,7 +10,7 @@ let input='';
 if(!process.stdin.isTTY){for await(const chunk of process.stdin){input+=chunk;if(input.length>4*1024*1024)throw new Error('Input exceeds 4 MiB');}}
 const params=input.trim()?JSON.parse(input):{};
 const here=path.dirname(fileURLToPath(import.meta.url));
-const client=new Client({name:'latex-workbench-cli',version:'0.1.1'});
+const client=new Client({name:'bivio-cli',version:'0.1.1'});
 const transport=new StdioClientTransport({command:process.execPath,args:[path.join(here,'server.mjs'),...(socket?['--socket',socket]:[])],stderr:'inherit'});
 try{
  await client.connect(transport);

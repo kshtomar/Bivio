@@ -21,7 +21,7 @@ func runCompilerMenuTests(_ app: AppController, _ t: TestReport) {
     t.check(popup.titleOfSelectedItem == "XeLaTeX (built-in)" && app.engine == .builtin, "Projects start on the built-in compiler")
 
     // No TeX Live: its engines are listed but off, with a way to get it.
-    setenv("WORKBENCH_TEXLIVE_BIN", t.folder.appendingPathComponent("no-texlive").path, 1)
+    setenv("BIVIO_TEXLIVE_BIN", t.folder.appendingPathComponent("no-texlive").path, 1)
     app.menuNeedsUpdate(popup.menu!)
     let titles = popup.itemArray.map(\.title)
     let off = popup.itemArray.filter { ["pdfLaTeX", "LuaLaTeX", "XeLaTeX (TeX Live)"].contains($0.title) }.allSatisfy { !$0.isEnabled }
@@ -32,7 +32,7 @@ func runCompilerMenuTests(_ app: AppController, _ t: TestReport) {
     let pdf = t.folder.appendingPathComponent("sample.pdf")
     try? fm.removeItem(at: pdf); try? fm.copyItem(at: app.lastGoodPDF!, to: pdf)
     guard let live = try? makeFakeTeXLive(in: t.folder, pdf: pdf) else { t.fail("Could not make the stand-in TeX Live"); t.finish() }
-    setenv("WORKBENCH_TEXLIVE_BIN", live.bin.path, 1)
+    setenv("BIVIO_TEXLIVE_BIN", live.bin.path, 1)
     app.menuNeedsUpdate(popup.menu!)
     let on = popup.itemArray.filter { ["pdfLaTeX", "LuaLaTeX", "XeLaTeX (TeX Live)"].contains($0.title) }.allSatisfy { $0.isEnabled }
     t.check(app.texLive?.bin.path == live.bin.path && on && popup.itemArray.contains { $0.title == "Using \(live.bin.path)" }, "Found TeX Live turns its engines on and says where it is")
@@ -50,10 +50,10 @@ func runCompilerMenuTests(_ app: AppController, _ t: TestReport) {
     app.lastGoodPDF = nil
     t.check(app.setEngine(.pdflatex), "pdfLaTeX can be chosen")
     let built = waitUntil(30, { !app.isBuilding && app.lastGoodPDF != nil })
-    let builds = project.appendingPathComponent(".workbench/builds")
+    let builds = project.appendingPathComponent(".bivio/builds")
     let calls = ((try? fm.contentsOfDirectory(at: builds, includingPropertiesForKeys: nil)) ?? []).compactMap { try? String(contentsOf: $0.appendingPathComponent("calls.txt"), encoding: .utf8) }.joined()
     t.check(built && calls.contains("latexmk") && popup.titleOfSelectedItem == "pdfLaTeX", "Choosing pdfLaTeX rebuilds the project with TeX Live: \(calls)")
-    let manifest = { (try? String(contentsOf: project.appendingPathComponent(".workbench/project.json"), encoding: .utf8)) ?? "" }
+    let manifest = { (try? String(contentsOf: project.appendingPathComponent(".bivio/project.json"), encoding: .utf8)) ?? "" }
     t.check(manifest().contains("\"engine\" : \"pdflatex\""), "The project remembers its compiler: \(manifest())")
     capture(app.settingsWindow!, "compiler-pdflatex", t)
 
@@ -65,6 +65,6 @@ func runCompilerMenuTests(_ app: AppController, _ t: TestReport) {
     app.lastGoodPDF = nil
     t.check(app.setEngine(.builtin) && waitUntil(60, { !app.isBuilding && app.lastGoodPDF != nil }), "Switching back to the built-in compiler builds again")
     t.check(manifest().contains("\"engine\" : \"builtin\"") && popup.titleOfSelectedItem == "XeLaTeX (built-in)", "The built-in project override is saved explicitly")
-    unsetenv("WORKBENCH_TEXLIVE_BIN")
+    unsetenv("BIVIO_TEXLIVE_BIN")
     t.finish()
 }

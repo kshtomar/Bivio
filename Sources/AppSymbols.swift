@@ -4,7 +4,7 @@ extension AppController {
     var symbolsShown:Bool {symbolsBrowser?.view.isHidden == false}
     @objc func showSymbolsTab() {
         guard !symbolsShown else{return}
-        guard let library=symbolLibrary else{alert("Symbol library unavailable","Rebuild LaTeX Workbench to include its local symbol library.");return}
+        guard let library=symbolLibrary else{alert("Symbol library unavailable","Rebuild Bivio to include its local symbol library.");return}
         if symbolsBrowser == nil {
             let browser=SymbolsBrowserController(app:self,library:library);symbolsBrowser=browser
             let view=browser.view!,area=splitController.view

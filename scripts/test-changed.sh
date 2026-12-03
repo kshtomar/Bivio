@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-APP="$ROOT/build/LaTeX Workbench.app/Contents/MacOS/LaTeXWorkbench"
+APP="$ROOT/build/Bivio.app/Contents/MacOS/Bivio"
 BASE=HEAD; ALL=0; DRY=0; ONLY=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -121,7 +121,7 @@ for entry in "${RUN[@]}"; do
             "$APP" --test "$name" "$dir" --agent-socket "$sock" > "$log" 2>&1 & pid=$!
             i=0; while [ ! -f "$dir/ready" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 1200 ]; do sleep 0.1; i=$((i + 1)); done
             if [ -f "$dir/ready" ]; then
-                (cd MCP && WORKBENCH_TEST_ROOT="$dir" WORKBENCH_TEST_SOCKET="$sock" node tests/integration.mjs) >> "$log" 2>&1; status=$?
+                (cd MCP && BIVIO_TEST_ROOT="$dir" BIVIO_TEST_SOCKET="$sock" node tests/integration.mjs) >> "$log" 2>&1; status=$?
             else
                 status=1
             fi

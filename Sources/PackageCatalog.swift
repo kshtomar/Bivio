@@ -99,7 +99,7 @@ extension PackageInventory {
 }
 
 /// Remembers which packages were installed with an Install button, so only those offer
-/// Uninstall; packages that ship with Workbench (the core LaTeX set) stay protected.
+/// Uninstall; packages that ship with Bivio (the core LaTeX set) stay protected.
 /// Stored as JSON in Application Support: TeX Live package name → the files it installed
 /// (.sty/.cls in the compiler cache; every file it put in the package folder).
 final class InstallLedger {

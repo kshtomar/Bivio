@@ -38,7 +38,7 @@ extension AppController {
         symbolsBrowser?.view.isHidden=true
         if packageBrowser == nil {
             guard let catalog else {
-                status.stringValue="Package list unavailable: this copy of LaTeX Workbench is missing its catalog. Rebuild it with scripts/build.sh.";return
+                status.stringValue="Package list unavailable: this copy of Bivio is missing its catalog. Rebuild it with scripts/build.sh.";return
             }
             let browser=PackageBrowserController(app:self,catalog:catalog);packageBrowser=browser
             // Sits over the editor and preview in this window; the bottom bar stays visible.
@@ -58,7 +58,7 @@ extension AppController {
         let name=(file as NSString).deletingPathExtension
         guard !isBuilding else {done(false,"A build is running. Try again when it finishes.");return}
         guard !isInstalling else {done(false,"Another package is installing. Try again in a moment.");return}
-        guard let catalog else {done(false,"This copy of Workbench is missing its package list. Rebuild it with scripts/build.sh.");return}
+        guard let catalog else {done(false,"This copy of Bivio is missing its package list. Rebuild it with scripts/build.sh.");return}
         isInstalling=true; status.stringValue="Installing \(name)…"
         let inventory=packages!
         let installer=PackageInstaller(catalog:catalog,inventory:inventory,compiler:compiler.copy(),scratch:support.appendingPathComponent("Installs"))
@@ -84,7 +84,7 @@ extension AppController {
     /// they are listed, and can be uninstalled, on their own.
     func uninstallPackage(_ name:String)->String {
         guard !isBuilding,!isInstalling else {return "Wait for the current build or install to finish, then try again."}
-        guard ledger.contains(name) else {return "\(name) came with Workbench, so it can't be uninstalled."}
+        guard ledger.contains(name) else {return "\(name) came with Bivio, so it can't be uninstalled."}
         // Files another installed package also lists stay.
         packages.remove(files:ledger.filesOnlyIn(name));ledger.remove(name)
         engineNotes=engineNotes.filter{catalog?.owner(of:$0.key) != name}

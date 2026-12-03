@@ -8,7 +8,7 @@ extension AppController: NSMenuDelegate, NSTabViewDelegate {
     @objc func showSettings() {
         refreshTeXLive(); fillEngineMenu()
         if settingsWindow == nil {
-            let panel = WorkbenchSettingsWindow(contentRect:NSRect(x:0,y:0,width:580,height:710),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+            let panel = BivioSettingsWindow(contentRect:NSRect(x:0,y:0,width:580,height:710),styleMask:[.titled,.closable],backing:.buffered,defer:false)
             panel.title="Settings"; panel.isReleasedWhenClosed=false
             let host=NSView(); panel.contentView=host
             let heading=label("Compilation",size:17,weight:.semibold)
@@ -69,7 +69,7 @@ extension AppController: NSMenuDelegate, NSTabViewDelegate {
             item.representedObject = choice.rawValue
             item.isEnabled = choice == .builtin || texLive?.has(choice) == true
             item.toolTip = choice == .builtin
-                ? "Ships with Workbench. Installs packages on request."
+                ? "Ships with Bivio. Installs packages on request."
                 : (item.isEnabled ? "From \(texLive!.place)" : "Needs TeX Live, which wasn't found on this Mac")
             menu.addItem(item)
         }
@@ -83,7 +83,7 @@ extension AppController: NSMenuDelegate, NSTabViewDelegate {
             menu.addItem(place)
         } else {
             let get = NSMenuItem(title: "Get TeX Live (MacTeX)…", action: #selector(openTeXLiveSite), keyEquivalent: "")
-            get.target = self; get.toolTip = "Opens tug.org/mactex. Workbench finds TeX Live once it's installed."
+            get.target = self; get.toolTip = "Opens tug.org/mactex. Bivio finds TeX Live once it's installed."
             menu.addItem(get)
         }
         if let index = menu.items.firstIndex(where: { ($0.representedObject as? String) == engine.rawValue }) {

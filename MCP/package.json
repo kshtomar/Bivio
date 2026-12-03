@@ -1,7 +1,7 @@
 {
-  "name": "latex-workbench-mcp",
+  "name": "bivio-mcp",
   "version": "0.2.1",
-  "description": "Local MCP tools for the running LaTeX Workbench app",
+  "description": "Local MCP tools for the running Bivio app",
   "scripts": {
     "build": "node build.mjs",
     "test": "node tests/integration.mjs"

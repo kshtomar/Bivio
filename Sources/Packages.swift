@@ -7,7 +7,7 @@ struct MissingPackage: Equatable {
     let available: Bool   // Install can get it: from the compiler's package bundle or from CTAN
 }
 
-/// Answers "is this installed?" from Tectonic's cache and Workbench's package folder, without
+/// Answers "is this installed?" from Tectonic's cache and Bivio's package folder, without
 /// touching the network. Installed files sit flat in bundles/data/<digest>/; <digest>.index lists
 /// every file the bundle offers. Packages from CTAN sit flat in the package folder.
 final class PackageInventory {
@@ -66,7 +66,7 @@ final class PackageInventory {
         for file in notFoundFiles(in: log) where offeredFiles().contains(file) || onCTAN(file) || ["sty", "cls"].contains((file as NSString).pathExtension) {
             wanted.append(((file as NSString).deletingPathExtension, file))
         }
-        // Under TeX Live a file the build reported missing is missing even if Workbench has a copy.
+        // Under TeX Live a file the build reported missing is missing even if Bivio has a copy.
         let installed = fromLogOnly ? [] : installedFiles()
         var seen = Set<String>(), result: [MissingPackage] = []
         for (name, file) in wanted where !seen.contains(file) && !installed.contains(file) && !local.contains(file) {

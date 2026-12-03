@@ -8,7 +8,7 @@ Keeps LaTeX packages and classes only: entries of category Package that install 
 least one .sty or .cls file, leaving out pre-release (-dev) copies and dated rollback files. The tlpdb is treated as data; nothing in it is executed.
 
 Each record carries the SHA-512 checksum ("h") and byte size ("z") of the package's
-archive in tlnet/archive, from the tlpdb's containerchecksum/containersize. Workbench
+archive in tlnet/archive, from the tlpdb's containerchecksum/containersize. Bivio
 refuses any download that doesn't match them, so a CTAN mirror can't substitute files.
 Verify the tlpdb itself before running this (see Vendor/TeXCatalog/UPSTREAM.md).
 """

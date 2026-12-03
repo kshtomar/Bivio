@@ -35,7 +35,7 @@ struct SyncTeX {
             let data=output.fileHandleForReading.readDataToEndOfFile();process.waitUntilExit();watchdog.cancel()
             if CommandLine.arguments.contains("--sync-ui-test") {
                 let trace=arguments.joined(separator:"\n")+"\n---\n"+(String(data:data,encoding:.utf8) ?? "")
-                try? trace.write(to:workingDirectory.appendingPathComponent(".workbench/sync-query-\(UUID().uuidString).txt"),atomically:true,encoding:.utf8)
+                try? trace.write(to:workingDirectory.appendingPathComponent(".bivio/sync-query-\(UUID().uuidString).txt"),atomically:true,encoding:.utf8)
             }
             guard process.terminationStatus == 0,let text=String(data:data,encoding:.utf8) else{return []}
             var records:[SyncRecord]=[];var values:[String:String]=[:]

@@ -1,4 +1,4 @@
-# Build and maintain LaTeX Workbench
+# Build and maintain Bivio
 
 The app targets Apple Silicon macOS 14 or newer, using Swift/AppKit/PDFKit and the macOS Command Line Tools. Full Xcode is not required. Build on macOS with `swiftc`, `clang`, Python 3, Node.js and npm available. The Node dependency lockfile is in `MCP/`; it pins the official MCP SDK, Zod and esbuild. Python package dependencies are not needed for ordinary builds. Regenerating the vendored symbol database requires PyYAML; see `Vendor/Symbols/UPSTREAM.md`.
 
@@ -21,7 +21,7 @@ TECTONIC_CACHE_SEED=/absolute/path/to/TeXCache \
 
 On this Mac, the existing Codex runtime supplies the compiler bootstrap binary. If that path is absent, the script looks for `tectonic` on PATH. An explicitly provided `TECTONIC_BINARY` must be executable. The seed is copied only when the app resources do not already contain TeXCache; this Mac uses the installed app cache as its default seed. The built app bundles its own compiler/cache and does not depend on Codex runtime paths at execution time. Build/installation does not fetch additional TeX packages: normal compilation stays offline, and package installation is an explicit app action.
 
-The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/LaTeX Workbench.app`. Current app version: 0.4.1; local plugin/MCP version: 0.2.1. This personal build is ad-hoc signed; it is not a notarized public distribution.
+The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/Bivio.app`. Current app version: 0.4.1; local plugin/MCP version: 0.2.1. This personal build is ad-hoc signed; it is not a notarized public distribution.
 
 ## Test the affected behavior
 
@@ -43,17 +43,17 @@ Quit the running app normally so its delegate saves source. Then:
 ./scripts/install.sh
 ```
 
-The installer refuses while Workbench is running, copies the built bundle to `~/Applications/LaTeX Workbench.app`, removes extended attributes, signs it and verifies the installed signature. `WORKBENCH_INSTALL_PATH` can select another destination; the plugin/client expect the standard path unless configured otherwise. Open the updated installed copy and verify the current project and live source through MCP before claiming a successful update. No installer step edits or moves user projects.
+The installer refuses while Bivio is running, copies the built bundle to `~/Applications/Bivio.app`, removes extended attributes, signs it and verifies the installed signature. `BIVIO_INSTALL_PATH` can select another destination; the plugin/client expect the standard path unless configured otherwise. Open the updated installed copy and verify the current project and live source through MCP before claiming a successful update. No installer step edits or moves user projects.
 
 ## Keep the agent integration in sync
 
-Canonical files are `Sources/AgentAPI.swift`, `Sources/AgentFeatures.swift`, `MCP/server.mjs`, `MCP/skills/latex-workbench/`, and `MCP/tests/`. `npm --prefix MCP run build` regenerates `MCP/dist/`, the marketplace server/client and bundled skill. It does not by itself update an already installed app, standalone skill, or plugin cache.
+Canonical files are `Sources/AgentAPI.swift`, `Sources/AgentFeatures.swift`, `MCP/server.mjs`, `MCP/skills/bivio/`, and `MCP/tests/`. `npm --prefix MCP run build` regenerates `MCP/dist/`, the marketplace server/client and bundled skill. It does not by itself update an already installed app, standalone skill, or plugin cache.
 
-After testing and installing the app, copy the canonical skill to `~/.codex/skills/latex-workbench/` and validate it with the skill-creator validator. Install/update the same marketplace identity through the supported CLI:
+After testing and installing the app, copy the canonical skill to `~/.codex/skills/bivio/` and validate it with the skill-creator validator. Install/update the same marketplace identity through the supported CLI:
 
 ```sh
 codex plugin marketplace add "$PWD/MCP/marketplace"
-codex plugin add latex-workbench@latex-workbench-local --json
+codex plugin add bivio@bivio-local --json
 ```
 
 Bump the plugin manifests' version when changing packaged behavior. Keep portable `plugin.json`/`mcp.json` and compatibility `.codex-plugin/plugin.json`/`.mcp.json` consistent. Let the CLI create the versioned cache; do not patch it manually. Verify the reported installed version, launch the actual installed plugin server, discover its tools, and make harmless calls against the installed app. Compare standalone and plugin skill copies with canonical source. Current chats may retain an older tool catalog; the skill's deterministic client can use the updated installed app immediately, while a fresh chat/plugin reload discovers new native tool names.

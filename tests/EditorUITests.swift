@@ -50,7 +50,7 @@ final class UITestRunner {
     }
     func checkError(){
         let previous=app.lastGoodPDF
-        app.editor.insertText("\n\\undefinedWorkbenchCommand\n",replacementRange:NSRange(location:0,length:0))
+        app.editor.insertText("\n\\undefinedBivioCommand\n",replacementRange:NSRange(location:0,length:0))
         waitFor({!self.app.dirty && !self.app.isBuilding && self.app.lastBuildResult?.success == false}){
             guard self.app.lastGoodPDF == previous,self.app.pdf.document?.string?.contains("Autosave confirmed") == true,!self.app.issueList.isEmpty,!self.app.logBox.isHidden else{
                 self.fail("Error did not preserve PDF or expose diagnostics");return
@@ -59,9 +59,9 @@ final class UITestRunner {
             let issue=self.app.issueList[0]
             _ = self.app.textView(self.app.logText,clickedOnLink:"issue:0",at:0)
             let selected=(self.app.editor.string as NSString).substring(with:self.app.editor.selectedRange())
-            guard selected.contains("undefinedWorkbenchCommand"),issue.line>0 else{self.fail("Error link did not navigate to source");return}
+            guard selected.contains("undefinedBivioCommand"),issue.line>0 else{self.fail("Error link did not navigate to source");return}
             self.record("clickable error navigates to the offending source line")
-            let r=(self.app.editor.string as NSString).range(of:"\n\\undefinedWorkbenchCommand\n")
+            let r=(self.app.editor.string as NSString).range(of:"\n\\undefinedBivioCommand\n")
             self.app.editor.insertText("",replacementRange:r)
             self.waitFor({!self.app.dirty && !self.app.isBuilding && self.app.lastBuildResult?.success == true}){self.externalChange()}
         }
@@ -97,7 +97,7 @@ final class UITestRunner {
     }
     func verifyPDFSidebar(_ export:URL) {
         guard app.files.filter({$0.path == export.path}).count == 1 else {fail("Exported PDF missing or duplicated in Files sidebar");return}
-        guard !app.mainPopup.itemTitles.contains(export.lastPathComponent),!app.files.contains(where:{$0.path.contains("/.workbench/")}) else {fail("PDF entered main-document picker or internal builds entered sidebar");return}
+        guard !app.mainPopup.itemTitles.contains(export.lastPathComponent),!app.files.contains(where:{$0.path.contains("/.bivio/")}) else {fail("PDF entered main-document picker or internal builds entered sidebar");return}
         record("same-stem PDF appears immediately once in Files, excluding internal builds and main-document picker")
         let source=app.editor.string,active=app.current
         app.selectFile(export)

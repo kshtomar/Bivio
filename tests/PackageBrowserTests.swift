@@ -42,7 +42,7 @@ func runPackageBrowserTests(_ app: AppController, _ t: TestReport) {
         app.ledger=InstallLedger(url:FileManager.default.temporaryDirectory.appendingPathComponent("ledger-\(UUID().uuidString).json"))
         browser.search.stringValue="booktabs";browser.reload()
         if browser.selectedFile == "booktabs.sty" && app.packages.status(of:"booktabs.sty",installed:app.packages.installedFiles()) == .installed {
-            t.check(browser.uninstallButton.isHidden && !browser.titleCheck.isHidden && browser.statusIcon.isHidden,"Packages that ship with Workbench show the check beside their name and offer no Uninstall")
+            t.check(browser.uninstallButton.isHidden && !browser.titleCheck.isHidden && browser.statusIcon.isHidden,"Packages that ship with Bivio show the check beside their name and offer no Uninstall")
             browserWindow.contentView?.layoutSubtreeIfNeeded()
             let name=windowRect(browser.titleLabel),mark=windowRect(browser.titleCheck)
             t.check(mark.minX>name.maxX && mark.minX-name.maxX<14 && abs(mark.midY-name.midY)<4,"The check sits right after the package name (name \(name), check \(mark))")
@@ -61,7 +61,7 @@ func runPackageBrowserTests(_ app: AppController, _ t: TestReport) {
         let text=browser.descriptionText.string
         t.check(browser.titleCheck.isHidden && browser.statusLabel.superview?.isHidden == true && !browser.installButton.isHidden,"Packages not installed show Install and no status text or check")
         let header=browserWindow.contentView.map{allText(in:$0)} ?? ""
-        t.check(!header.contains("Nothing downloads") && !header.contains("Not installed.") && !header.contains("Not in Workbench"),"No status text repeats what the check and Install button already say")
+        t.check(!header.contains("Nothing downloads") && !header.contains("Not installed.") && !header.contains("Not in Bivio"),"No status text repeats what the check and Install button already say")
         var centred=0
         browser.descriptionText.textStorage?.enumerateAttribute(.attachment,in:NSRange(location:0,length:browser.descriptionText.textStorage!.length)){value,range,_ in
             if value != nil,(browser.descriptionText.textStorage!.attribute(.paragraphStyle,at:range.location,effectiveRange:nil) as? NSParagraphStyle)?.alignment == .center {centred += 1}

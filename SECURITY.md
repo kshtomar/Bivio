@@ -1,6 +1,6 @@
 # Security model: packages and compilation
 
-LaTeX Workbench compiles documents and installs LaTeX packages from the internet. TeX is a programming language, so every document, and every package a document loads, is code. This file covers what that code could do, what stops it, and what is still trusted. None of these protections depend on the source code being secret.
+Bivio compiles documents and installs LaTeX packages from the internet. TeX is a programming language, so every document, and every package a document loads, is code. This file covers what that code could do, what stops it, and what is still trusted. None of these protections depend on the source code being secret.
 
 ## Threats
 
@@ -26,16 +26,16 @@ Failures are closed: any refused check rolls back what the install added.
 
 ## Projects and agents
 
-A downloaded project, or an AI agent misled by text in one, could misuse the app's own features. Workbench applies these limits:
+A downloaded project, or an AI agent misled by text in one, could misuse the app's own features. Bivio applies these limits:
 
 - **Agents open only documents.** The agent tool `open_external` opens only PDFs, images and the text-source types. It never opens `.terminal`, `.command`, `.app`, `.workflow`, `.fileloc` or other types macOS runs or launches when opened. Agents can't create such files: new files must be text sources, and renaming keeps the extension.
-- **Agents ask before opening a new folder.** `open_project` opens a folder the user hasn't opened in Workbench only after the user agrees in a sheet, whose default button declines. Agents can never open the disk root, the home folder or a folder above it, system folders, hidden home folders (`~/.ssh`) or `~/Library`. Cloud-synced folders inside `~/Library` are the exception.
-- **A project stays inside itself.** The main document named in `.workbench/project.json` must be a `.tex` file inside the project. A symbolic link to a file outside the project is neither listed nor opened. Builds go only into a real `.workbench/builds` folder that belongs to the user, never through a link.
+- **Agents ask before opening a new folder.** `open_project` opens a folder the user hasn't opened in Bivio only after the user agrees in a sheet, whose default button declines. Agents can never open the disk root, the home folder or a folder above it, system folders, hidden home folders (`~/.ssh`) or `~/Library`. Cloud-synced folders inside `~/Library` are the exception.
+- **A project stays inside itself.** The main document named in `.bivio/project.json` must be a `.tex` file inside the project. A symbolic link to a file outside the project is neither listed nor opened. Builds go only into a real `.bivio/builds` folder that belongs to the user, never through a link.
 - **The agent bridge is private.** It is a Unix socket in a `0700` folder with mode `0600`, accepts only the same user, caps requests at 4 MB and times them out. Any program running as you can still drive it; that is the usual trust boundary for a local app.
 
 ## Distribution (download link)
 
-Workbench is distributed as a direct download, not through the Mac App Store. For Gatekeeper to open it without warnings, and for the protections above to mean anything to users, each release needs:
+Bivio is distributed as a direct download, not through the Mac App Store. For Gatekeeper to open it without warnings, and for the protections above to mean anything to users, each release needs:
 
 1. **Developer ID signing with the hardened runtime**, including the bundled `tectonic` and `synctex`.
 2. **Notarization** by Apple, with the ticket stapled to the app or disk image.
@@ -43,7 +43,7 @@ Workbench is distributed as a direct download, not through the Mac App Store. Fo
 4. **An HTTPS download page** that publishes the SHA-256 of each release.
 5. **Signed updates**, for example Sparkle with an EdDSA key, if the app updates itself.
 
-The Mac App Store's own sandbox is not required for direct downloads. It would also conflict with how Workbench runs its compilers.
+The Mac App Store's own sandbox is not required for direct downloads. It would also conflict with how Bivio runs its compilers.
 
 ## Open items for review
 

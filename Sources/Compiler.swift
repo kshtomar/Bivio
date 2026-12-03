@@ -75,11 +75,11 @@ struct TeXLive {
         if let i = parts.firstIndex(of: "texlive"), i + 1 < parts.count, Int(parts[i + 1]) != nil { return "TeX Live \(parts[i + 1])" }
         return bin.path
     }
-    /// The first folder with pdflatex, lualatex or xelatex. WORKBENCH_TEXLIVE_BIN overrides the
+    /// The first folder with pdflatex, lualatex or xelatex. BIVIO_TEXLIVE_BIN overrides the
     /// search (tests point it at a stand-in).
     static func find() -> TeXLive? {
         let env = ProcessInfo.processInfo.environment
-        if let forced = env["WORKBENCH_TEXLIVE_BIN"] {
+        if let forced = env["BIVIO_TEXLIVE_BIN"] {
             let live = TeXLive(bin: URL(fileURLWithPath: forced, isDirectory: true))
             return TeXEngine.allCases.contains { $0 != .builtin && live.has($0) } ? live : nil
         }
@@ -106,7 +106,7 @@ struct TeXLive {
 final class Compiler {
     let binary: URL
     let cache: URL
-    /// Packages Workbench downloaded from CTAN, in one flat folder (Tectonic does not search
+    /// Packages Bivio downloaded from CTAN, in one flat folder (Tectonic does not search
     /// subfolders). Both the built-in engine and TeX Live engines look here.
     let packageFolder: URL?
     /// The TeX Live installation for the pdfLaTeX, LuaLaTeX and TeX Live XeLaTeX engines.
@@ -142,7 +142,7 @@ final class Compiler {
             let handle = try FileHandle(forWritingTo: logURL)
             defer { try? handle.close() }
             guard Sandbox.isAvailable else {
-                let log = "Workbench runs the compiler in a macOS sandbox, and the sandbox tool (\(Sandbox.tool.path)) isn't on this Mac, so it didn't compile.\n"
+                let log = "Bivio runs the compiler in a macOS sandbox, and the sandbox tool (\(Sandbox.tool.path)) isn't on this Mac, so it didn't compile.\n"
                 try? log.write(to: logURL, atomically: true, encoding: .utf8)
                 return BuildResult(success: false, pdf: nil, log: log, seconds: Date().timeIntervalSince(start), issues: [])
             }
@@ -171,7 +171,7 @@ final class Compiler {
                     return BuildResult(success: false, pdf: nil, log: log, seconds: Date().timeIntervalSince(start), issues: [])
                 }
                 env["PATH"] = texLive.bin.path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
-                // Packages installed through Workbench, after TeX Live's own folders ("::" stands for
+                // Packages installed through Bivio, after TeX Live's own folders ("::" stands for
                 // them), so TeX Live's copies win: the package folder, then the built-in bundle's files.
                 let bundleFolders = ((try? FileManager.default.contentsOfDirectory(at: cache.appendingPathComponent("bundles/data"), includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
                     .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }.map(\.path).sorted()
@@ -180,7 +180,7 @@ final class Compiler {
                     env["TEXINPUTS"] = ".::" + extra.joined(separator: ":")
                     if hasPackageFiles { env["OSFONTDIR"] = packageFolder!.path }
                 }
-                // TeX Live's own files, Workbench's packages and bundle files, the user's TeX folders;
+                // TeX Live's own files, Bivio's packages and bundle files, the user's TeX folders;
                 // its per-user cache (TEXMFVAR, e.g. LuaTeX's font cache) is writable.
                 let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
                 sandbox.readable += [texLive.installation, URL(fileURLWithPath: "/Library/TeX")] + bundleFolders.map { URL(fileURLWithPath: $0) } + Sandbox.userTeXFolders

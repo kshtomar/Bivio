@@ -3,7 +3,7 @@ import AppKit
 import Darwin
 
 // The bridge is local-only: filesystem permissions and peer UID isolate it to this user.
-final class WorkbenchAgentBridge {
+final class BivioAgentBridge {
     let path:String
     private var listener:DispatchSourceRead?
     private weak var app:AppController?
@@ -23,7 +23,7 @@ final class WorkbenchAgentBridge {
         guard fd>=0 else {throw AgentError("BRIDGE_START","Could not create local socket")}
         if fm.fileExists(atPath:path) {
             let connected=withUnsafePointer(to:&address){$0.withMemoryRebound(to:sockaddr.self,capacity:1){Darwin.connect(fd,$0,socklen_t(MemoryLayout<sockaddr_un>.size))}}
-            if connected == 0 {Darwin.close(fd);throw AgentError("BRIDGE_IN_USE","Another Workbench instance owns this bridge")}
+            if connected == 0 {Darwin.close(fd);throw AgentError("BRIDGE_IN_USE","Another Bivio instance owns this bridge")}
             let attrs=try fm.attributesOfItem(atPath:path)
             guard attrs[.type] as? FileAttributeType == .typeSocket,(attrs[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() else {Darwin.close(fd);throw AgentError("BRIDGE_PATH","Refusing to replace a non-socket bridge path")}
             Darwin.unlink(path)
@@ -31,7 +31,7 @@ final class WorkbenchAgentBridge {
         let bound=withUnsafePointer(to:&address){$0.withMemoryRebound(to:sockaddr.self,capacity:1){Darwin.bind(fd,$0,socklen_t(MemoryLayout<sockaddr_un>.size))}}
         guard bound == 0,chmod(path,0o600) == 0,Darwin.listen(fd,16) == 0 else {Darwin.close(fd);throw AgentError("BRIDGE_START","Could not bind private local socket")}
         _=fcntl(fd,F_SETFL,O_NONBLOCK)
-        let queue=DispatchQueue(label:"local.latexworkbench.agent.accept")
+        let queue=DispatchQueue(label:"local.bivio.agent.accept")
         let source=DispatchSource.makeReadSource(fileDescriptor:fd,queue:queue)
         source.setEventHandler { [weak self] in
             while true {

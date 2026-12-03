@@ -41,12 +41,12 @@ private func checkProjectSafeguards(_ app: AppController, _ t: TestReport) {
     let hostile = root.appendingPathComponent("downloaded")
     do {
         try fm.createDirectory(at: outside, withIntermediateDirectories: true)
-        try fm.createDirectory(at: hostile.appendingPathComponent(".workbench"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: hostile.appendingPathComponent(".bivio"), withIntermediateDirectories: true)
         try "\\documentclass{article}\\begin{document}Outside\\end{document}\n".write(to: outside.appendingPathComponent("secret.tex"), atomically: true, encoding: .utf8)
         try "\\documentclass{article}\n\\begin{document}\nDownloaded.\n\\end{document}\n".write(to: hostile.appendingPathComponent("main.tex"), atomically: true, encoding: .utf8)
         // A Terminal settings file: macOS opens it in Terminal (this one has no command in it).
         try "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>name</key><string>wb</string></dict></plist>".write(to: hostile.appendingPathComponent("setup.terminal"), atomically: true, encoding: .utf8)
-        try #"{"main":"../outside/secret.tex"}"#.write(to: hostile.appendingPathComponent(".workbench/project.json"), atomically: true, encoding: .utf8)
+        try #"{"main":"../outside/secret.tex"}"#.write(to: hostile.appendingPathComponent(".bivio/project.json"), atomically: true, encoding: .utf8)
         try fm.createSymbolicLink(at: hostile.appendingPathComponent("linked.tex"), withDestinationURL: outside.appendingPathComponent("secret.tex"))
     } catch { t.fail("Could not create the safeguard fixtures: \(error.localizedDescription)"); return }
 
@@ -59,7 +59,7 @@ private func checkProjectSafeguards(_ app: AppController, _ t: TestReport) {
         let refused = agentCall(app, "open_project", ["path": forbidden])
         t.check(errorCode(refused) == "FOLDER_NOT_ALLOWED", "An agent can't open \(forbidden) as a project: \(String(describing: errorCode(refused)))")
     }
-    let hidden = NSHomeDirectory() + "/.workbench-test-\(UUID().uuidString)"
+    let hidden = NSHomeDirectory() + "/.bivio-test-\(UUID().uuidString)"
     t.check(errorCode(agentCall(app, "create_project", ["path": hidden])) == "FOLDER_NOT_ALLOWED" && !fm.fileExists(atPath: hidden), "An agent can't create a project in a hidden home folder")
     t.check(asked.count == 1, "Forbidden folders are refused without asking the user")
 
@@ -80,7 +80,7 @@ private func checkProjectSafeguards(_ app: AppController, _ t: TestReport) {
     t.check(errorCode(opened) == "UNSAFE_FILE_TYPE", "An agent can't open a .terminal file: \(String(describing: errorCode(opened)))")
 
     // A build folder that is a link to somewhere else is refused; nothing is written there.
-    let builds = hostile.appendingPathComponent(".workbench/builds")
+    let builds = hostile.appendingPathComponent(".bivio/builds")
     try? fm.removeItem(at: builds)
     try? fm.createSymbolicLink(at: builds, withDestinationURL: outside)
     let before = (try? fm.contentsOfDirectory(atPath: outside.path)) ?? []

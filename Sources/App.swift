@@ -37,7 +37,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var previewFooter:NSView!
     var lineRuler:LineRuler!
     var initialMainFile:URL?
-    var agentBridge:WorkbenchAgentBridge?
+    var agentBridge:BivioAgentBridge?
     /// Answers "may an agent open this folder?" instead of asking the user (tests only).
     var agentProjectApproval:((URL,@escaping (Bool)->Void)->Void)?
     var agentBuildGeneration=0
@@ -47,7 +47,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     let fileTable = ProjectFileTable()
     let outlineTable = NSTableView()
     let fileTitle = label("SOURCE", size: 11, weight: .semibold)
-    let projectTitle = label("LaTeX Workbench", size: 14, weight: .semibold)
+    let projectTitle = label("Bivio", size: 14, weight: .semibold)
     let status = label("Open a project to get started", size: 11)
     let cursorLabel = label("Ln 1, Col 1", size: 11)
     let pdfStatus = label("PDF PREVIEW", size: 11, weight: .semibold)
@@ -88,7 +88,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var lastBuildResult: BuildResult?
     var compiler: Compiler!
     var packages: PackageInventory!
-    /// The project's TeX engine, kept in .workbench/project.json. Built-in unless the user picks a TeX Live one.
+    /// The project's TeX engine, kept in .bivio/project.json. Built-in unless the user picks a TeX Live one.
     var engine: TeXEngine = .builtin
     /// TeX Live on this Mac, if any; looked for at launch and each time the Compiler menu opens.
     var texLive: TeXLive?
@@ -134,20 +134,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     /// Support (package cache, examples, install list) and their own settings store, so a test run
     /// never touches the user's projects, packages or preferences.
     static var testRoot: URL?
-    static let testDefaultsName = "local.latexworkbench.editor.tests"
+    static let testDefaultsName = "local.bivio.editor.tests"
     var prefs: UserDefaults { AppController.testRoot == nil ? .standard : (UserDefaults(suiteName:AppController.testDefaultsName) ?? .standard) }
     var support: URL {
         if let root=AppController.testRoot {return root.appendingPathComponent("Application Support")}
-        return fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LaTeX Workbench")
+        return fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Bivio")
     }
-    var projectManifest: URL? { project?.appendingPathComponent(".workbench/project.json") }
+    var projectManifest: URL? { project?.appendingPathComponent(".bivio/project.json") }
     /// Packages installed from CTAN, flat in one folder every engine searches.
     var packageFolder: URL { support.appendingPathComponent("Packages") }
     func makeCompiler() {
         compiler = Compiler(binary:Bundle.main.resourceURL!.appendingPathComponent("tectonic"),cache:support.appendingPathComponent("TeXCache"),packageFolder:packageFolder,texLive:texLive)
     }
 
+    func migrateFromLaTeXWorkbench() {
+        guard AppController.testRoot == nil else{return}
+        migrateRenamedApp(oldSupport:fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LaTeX Workbench"),
+                          newSupport:support,oldSettings:UserDefaults.standard.persistentDomain(forName:"local.latexworkbench.editor"),prefs:prefs)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        migrateFromLaTeXWorkbench()
         do {
             let cache = support.appendingPathComponent("TeXCache")
             if !fm.fileExists(atPath:cache.path) {
@@ -176,19 +183,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             let socketPath: String
             if let i=args.firstIndex(of:"--agent-socket"),args.count>i+1 {socketPath=args[i+1]}
             else {socketPath=support.appendingPathComponent("Agent/\(suffix).sock").path}
-            do {agentBridge=try WorkbenchAgentBridge(app:self,path:socketPath)}
-            catch {fputs("Workbench agent bridge: \(error.localizedDescription)\n",stderr)}
+            do {agentBridge=try BivioAgentBridge(app:self,path:socketPath)}
+            catch {fputs("Bivio agent bridge: \(error.localizedDescription)\n",stderr)}
             window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
             pollTimer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in self?.pollFiles() }
-        } catch { alert("Could not start LaTeX Workbench",error.localizedDescription) }
+        } catch { alert("Could not start Bivio",error.localizedDescription) }
     }
     func setupMenu() {
         let menu = NSMenu()
         let appItem = NSMenuItem(); menu.addItem(appItem)
-        let appMenu = NSMenu(title:"LaTeX Workbench"); appItem.submenu = appMenu
-        addMenu(appMenu,"About LaTeX Workbench",#selector(about),"")
+        let appMenu = NSMenu(title:"Bivio"); appItem.submenu = appMenu
+        addMenu(appMenu,"About Bivio",#selector(about),"")
         appMenu.addItem(.separator()); addMenu(appMenu,"Settings…",#selector(showSettings),",")
-        appMenu.addItem(.separator()); addMenu(appMenu,"Quit LaTeX Workbench",#selector(quit),"q")
+        appMenu.addItem(.separator()); addMenu(appMenu,"Quit Bivio",#selector(quit),"q")
         let file = NSMenu(title:"File"); let fi = NSMenuItem(); fi.title="File"; fi.submenu=file; menu.addItem(fi)
         addMenu(file,"New Project…",#selector(newProject),"n")
         addMenu(file,"Open Project or TeX File…",#selector(openPanel),"o")
@@ -220,7 +227,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             item.target=self;item.representedObject=shortcut.id;insert.addItem(item)
         }
         let help=NSMenu(title:"Help"); let hi=NSMenuItem(); hi.title="Help"; hi.submenu=help; menu.addItem(hi)
-        addMenu(help,"LaTeX Workbench Quick Start",#selector(showHelp),"?")
+        addMenu(help,"Bivio Quick Start",#selector(showHelp),"?")
         NSApp.mainMenu=menu
     }
     func addMenu(_ menu:NSMenu,_ title:String,_ action:Selector,_ key:String,shift:Bool=false) {
@@ -228,11 +235,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func setupWindow() {
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:1440,height:900),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="LaTeX Workbench"; window.minSize=NSSize(width:1000,height:680); window.center(); window.delegate=self
+        window.title="Bivio"; window.minSize=NSSize(width:1000,height:680); window.center(); window.delegate=self
         window.isReleasedWhenClosed=false
         let host=NSView(frame:NSRect(x:0,y:0,width:1440,height:900))
         window.contentView=host
-        if AppController.testRoot == nil {window.setFrameAutosaveName("LaTeXWorkbenchMainWindow")}
+        if AppController.testRoot == nil {window.setFrameAutosaveName("BivioMainWindow")}
         if let screen=window.screen {
             let available=screen.visibleFrame
             window.setContentSize(NSSize(width:min(1440,available.width-40),height:min(900,available.height-65)))
@@ -489,7 +496,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         main = !isDir.boolValue && url.pathExtension == "tex" ? url :
             (savedMain.flatMap{fm.fileExists(atPath:$0.path) ? $0 : nil} ?? files.first{ (try? String(contentsOf:$0,encoding:.utf8))?.contains("\\documentclass") == true && $0.pathExtension == "tex" } ?? files.first{$0.pathExtension == "tex"})
         current=nil;dirty=false;loadedText="";lastBuildResult=nil;issueList=[];savedLog="";lastCompiledRevision = -1;pendingForward=nil;syncRequest=UUID();pendingExport=false;exportedPDF=nil;lastGoodPDF=nil;exportButton?.isEnabled=false;pdf.document=nil;viewingFile=nil;viewingBar?.isHidden=true;updatePage()
-        projectTitle.stringValue=project!.lastPathComponent; window.title="\(project!.lastPathComponent) — LaTeX Workbench"
+        projectTitle.stringValue=project!.lastPathComponent; window.title="\(project!.lastPathComponent) — Bivio"
         window.representedURL=project; prefs.set(project!.path,forKey:"lastProject")
         refreshFiles()
         if let main=main {selectFile(main)} else if let first=files.first(where:{!isProjectPreviewFile($0)}) {selectFile(first)} else {setEditor(""); fileTitle.stringValue="No source file"}
@@ -571,8 +578,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             let disk=try String(contentsOf:current,encoding:.utf8)
             if disk != loadedText {
                 guard interactive else{return false}
-                let a=NSAlert(); a.messageText="This file changed outside LaTeX Workbench"
-                a.informativeText="Reload the disk version, keep your edits in a separate file, or cancel. LaTeX Workbench will not overwrite the external changes."
+                let a=NSAlert(); a.messageText="This file changed outside Bivio"
+                a.informativeText="Reload the disk version, keep your edits in a separate file, or cancel. Bivio will not overwrite the external changes."
                 a.addButton(withTitle:"Reload Disk Version"); a.addButton(withTitle:"Save My Edits As…"); a.addButton(withTitle:"Cancel")
                 let choice=a.runModal()
                 if choice == .alertFirstButtonReturn {loadedText=disk; dirty=false; setEditor(disk); window.isDocumentEdited=false; return true}
@@ -584,7 +591,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             }
             // Preserve one recoverable previous version per edited file.
             if let project=project {
-                let backup=project.appendingPathComponent(".workbench/backups").appendingPathComponent(relative(current))
+                let backup=project.appendingPathComponent(".bivio/backups").appendingPathComponent(relative(current))
                 try fm.createDirectory(at:backup.deletingLastPathComponent(),withIntermediateDirectories:true)
                 try disk.write(to:backup,atomically:true,encoding:.utf8)
             }
@@ -829,10 +836,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func welcomeExample(){openExample("Welcome")}
     @objc func sampleReportExample(){openExample("Sample Report")}
-    @objc func showHelp(){alert("LaTeX Workbench Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .workbench/backups inside each project.")}
+    @objc func showHelp(){alert("Bivio Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project.")}
     @objc func about(){
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
-        alert("LaTeX Workbench", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")
+        alert("Bivio", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")
     }
     @objc func quit(){NSApp.terminate(nil)}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {

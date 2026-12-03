@@ -73,7 +73,7 @@ final class PackageInstaller {
         let name = (file as NSString).deletingPathExtension
         let fromCTAN = !inventory.offeredFiles().contains(file)
         if fromCTAN {
-            guard let folder = compiler.packageFolder else { return InstallOutcome(ok: false, message: "Workbench has no package folder.", added: []) }
+            guard let folder = compiler.packageFolder else { return InstallOutcome(ok: false, message: "Bivio has no package folder.", added: []) }
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         var added: [(name: String, files: [String])] = []
@@ -210,7 +210,7 @@ final class PackageInstaller {
         if let i = errors.firstIndex(where: { $0 != nil }), let error = errors[i] {
             let name = packages[i].n
             if error.rejected {
-                return .failure(FetchError(message: "Did not install \(name): \(error.message) Nothing was installed. If this keeps happening, \(name) may have changed on CTAN since this copy of Workbench was built, and Workbench needs an updated package catalog.", rejected: true))
+                return .failure(FetchError(message: "Did not install \(name): \(error.message) Nothing was installed. If this keeps happening, \(name) may have changed on CTAN since this copy of Bivio was built, and Bivio needs an updated package catalog.", rejected: true))
             }
             return .failure(FetchError(message: "Could not download \(name) from CTAN: \(error.message) Check your internet connection and try again."))
         }
@@ -230,7 +230,7 @@ final class PackageInstaller {
         }
         guard let checksum = package.h?.lowercased(), InstallPolicy.isChecksum(checksum),
               let size = package.z, size > 0, size <= InstallPolicy.maxArchiveBytes else {
-            return .failure(FetchError(message: "Workbench's package catalog has no checksum for it, so the download couldn't be verified.", rejected: true))
+            return .failure(FetchError(message: "Bivio's package catalog has no checksum for it, so the download couldn't be verified.", rejected: true))
         }
         let source = archiveURL(name)
         guard source.isFileURL || source.scheme?.lowercased() == "https" else {
@@ -248,7 +248,7 @@ final class PackageInstaller {
             return fail(failure)
         }
         guard InstallPolicy.matches(archive, sha512: checksum, size: size) else {
-            return fail(FetchError(message: "the file CTAN sent didn't match the checksum in Workbench's package catalog, so it was discarded. The mirror may be out of date or the file tampered with.", rejected: true))
+            return fail(FetchError(message: "the file CTAN sent didn't match the checksum in Bivio's package catalog, so it was discarded. The mirror may be out of date or the file tampered with.", rejected: true))
         }
         if let problem = unsafeEntry(in: archive) { return fail(FetchError(message: "the archive \(problem), so it was discarded.", rejected: true)) }
         return unpack(archive, into: root, work: work)

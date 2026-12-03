@@ -40,7 +40,7 @@ jobs:
       - if: matrix.build-mode == 'manual'
         run: |
           mkdir -p build
-          swiftc -swift-version 5 -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift -o build/LaTeXWorkbench
+          swiftc -swift-version 5 -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift -o build/Bivio
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:${{ matrix.language }}

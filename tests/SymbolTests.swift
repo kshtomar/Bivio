@@ -107,7 +107,7 @@ func runSymbolsUITests(_ app:AppController,_ t:TestReport) {
             app.showSymbolsTab();browser.search.stringValue="";browser.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:browser.search))
             browser.canvas.setStrokes([points.map{InkPoint(x:Double($0.x/width),y:Double($0.y/height))}])
             _ = waitUntil(10,{browser.countLabel.stringValue.contains("closest")})
-            app.window.title="Symbols Review — LaTeX Workbench"
+            app.window.title="Symbols Review — Bivio"
             capture(app.window,"symbols-final-review",t)
             return
         }

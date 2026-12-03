@@ -32,7 +32,7 @@ func runPackageCatalogTests(_ t: TestReport) throws {
     let ledger=InstallLedger(url:root.appendingPathComponent("Installed Packages.json"))
     ledger.record(newFiles:["siunitx.sty","not-a-package-file.sty"],catalog:catalog)
     try require(ledger.contains("siunitx") && InstallLedger(url:ledger.url).packages["siunitx"] == ["siunitx.sty"],"Ledger did not record siunitx or did not persist")
-    try require(!ledger.contains("amsmath"),"A package shipped with Workbench was marked removable")
+    try require(!ledger.contains("amsmath"),"A package shipped with Bivio was marked removable")
     let removed=inventory.remove(files:ledger.packages["siunitx"]!);ledger.remove("siunitx")
     try require(removed == 1 && inventory.status(of:"siunitx.sty",installed:inventory.installedFiles()) == .notInstalled && !InstallLedger(url:ledger.url).contains("siunitx"),"Uninstall did not remove siunitx")
     try require(inventory.remove(files:["../escape.sty","/etc/passwd"]) == 0,"Uninstall accepted a path")

@@ -4,7 +4,7 @@ export async function verifyRecentFeatures(tool,record){
  const changed=await tool('set_settings',{expected_settings_sha256:before.settings_sha256,settings:{font_size:21,color_scheme:'Solarized Dark',line_spacing:1.5,package_reading_size:22,default_engine:'builtin'}});
  assert.equal(changed.values.font_size,21);assert.equal(changed.values.package_reading_size,22);assert.equal(changed.values.project_engine,before.values.project_engine);
  await tool('set_settings',{expected_settings_sha256:before.settings_sha256,settings:{font_size:20}},'SETTINGS_CONFLICT');
- await tool('set_settings',{expected_settings_sha256:changed.settings_sha256,settings:{font_size:20,font_name:'No Such Font Workbench Fixture'}},'INVALID_ARGUMENT');
+ await tool('set_settings',{expected_settings_sha256:changed.settings_sha256,settings:{font_size:20,font_name:'No Such Font Bivio Fixture'}},'INVALID_ARGUMENT');
  assert.equal((await tool('get_settings')).values.font_size,21);
  record('new MCP preferences use saved appearance/reading settings and reject stale or invalid patches without partial updates');
  let settings=await tool('get_settings');
@@ -17,7 +17,7 @@ export async function verifyRecentFeatures(tool,record){
  record('shortcut MCP tools assign bindings, reject reserved/duplicate combinations and restore documented defaults');
  const packages=await tool('search_packages',{query:'booktabs',limit:3});assert.ok(packages.packages.some(p=>p.name==='booktabs'));
  const packageInfo=await tool('get_package',{name:'booktabs'});assert.ok(packageInfo.imports.includes('\\usepackage{booktabs}'));assert.ok(packageInfo.description.length>0);
- await tool('get_package',{name:'workbench-nonexistent-package-fixture'},'NOT_FOUND');
+ await tool('get_package',{name:'bivio-nonexistent-package-fixture'},'NOT_FOUND');
  record('offline package catalog lookup returns full descriptions, imports, dependencies and installed-file information');
  const symbols=await tool('search_symbols',{query:'\\alpha',limit:20});const alpha=symbols.symbols.find(s=>s.command==='\\alpha');assert.ok(alpha);
  const original=await tool('read_file',{path:'main.tex'});

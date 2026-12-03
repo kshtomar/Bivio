@@ -1,7 +1,7 @@
-# LaTeX Workbench validation
+# Bivio validation
 
 Full suite run on December 2, 2026, after the security hardening in SECURITY.md, with MacTeX (TeX Live 2026) installed.
-All 20 suites passed, with 306 checks and no failures. The installed app is version 0.4.1;
+All 20 suites passed, with 308 checks and no failures, after the rename to Bivio. The installed app is version 0.4.1;
 the installed local MCP plugin is version 0.2.1.
 
 ## Results
@@ -19,7 +19,7 @@ the installed local MCP plugin is version 0.2.1.
 - `package-descriptions`: 1 passing checks.
 - `package-installer`: 11 passing checks.
 - `package-reading`: 5 passing checks.
-- `project-storage`: 4 passing checks.
+- `project-storage`: 6 passing checks (including the LaTeX Workbench → Bivio migration).
 - `shortcuts`: 16 passing checks.
 - `symbols-ui`: 19 passing checks.
 - `symbols`: 5 passing checks.
@@ -29,10 +29,10 @@ the installed local MCP plugin is version 0.2.1.
 
 ## Migration and installed-app verification
 
-- Legacy `.folio` data moves to `.workbench` when a project opens. Tests cover preservation of the main document, compiler choice and nested recovery files, repeat opens, compatible merges, conflicting manifests and symbolic-link rejection.
+- Legacy `.folio` data moves to `.bivio` when a project opens. Tests cover preservation of the main document, compiler choice and nested recovery files, repeat opens, compatible merges, conflicting manifests and symbolic-link rejection.
 - The MCP project boundary rejects both new and legacy internal directories.
 - The updated installed plugin exposes 34 tools; read-only smoke checks verified live source hashes, settings, shortcuts, symbols, packages, and matching standalone/plugin skills.
-- The edited UI test document was preserved at `~/Documents/LaTeX Projects/Workbench Scratch` before obsolete test artifacts were deleted. The installed app reopened it using migrated metadata.
+- The edited UI test document was preserved at `~/Documents/LaTeX Projects/Bivio Scratch` before obsolete test artifacts were deleted. The installed app reopened it using migrated metadata.
 - The installed application passed ad-hoc signature verification. It is not notarized for public distribution.
 
 ## Repeat the checks

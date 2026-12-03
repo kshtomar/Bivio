@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP="$PWD/build/LaTeX Workbench.app"
+APP="$PWD/build/Bivio.app"
 RES="$APP/Contents/Resources"
 # Tectonic: the official 0.17.0 release for Apple silicon, checked against the SHA-256 GitHub
 # publishes for it, and cached in build/vendor. TECTONIC_BINARY overrides it (for example a
@@ -28,7 +28,7 @@ fi
 if [ ! -d MCP/node_modules/@modelcontextprotocol/sdk ]; then echo "Run npm --prefix MCP ci before building." >&2; exit 1; fi
 mkdir -p "$APP/Contents/MacOS" "$RES/Examples/Welcome" "$RES/Examples/Sample Report"
 export CLANG_MODULE_CACHE_PATH="$PWD/build/clang-cache-v3"
-swiftc -swift-version 5 -O -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift -o "$APP/Contents/MacOS/LaTeXWorkbench"
+swiftc -swift-version 5 -O -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift -o "$APP/Contents/MacOS/Bivio"
 clang -O2 -mmacosx-version-min=14.0 -DSYNCTEX_STANDALONE -I Vendor/SyncTeX Vendor/SyncTeX/synctex_main.c Vendor/SyncTeX/synctex_parser.c Vendor/SyncTeX/synctex_parser_utils.c -lz -o "$RES/synctex"
 mkdir -p "$RES/Licenses"
 cp Vendor/TeXCatalog/catalog.json "$RES/PackageCatalog.json"
@@ -39,12 +39,12 @@ cp Vendor/Symbols/ODbL-1.0.txt Vendor/Symbols/MIT-LICENSE-catalog.txt Vendor/Sym
 npm --prefix MCP run build
 mkdir -p "$RES/MCP"
 cp MCP/dist/server.mjs MCP/dist/call.mjs "$RES/MCP/"
-cp MCP/marketplace/plugins/latex-workbench/server/run.sh "$RES/MCP/run.sh"
+cp MCP/marketplace/plugins/bivio/server/run.sh "$RES/MCP/run.sh"
 cp "$TECTONIC_BIN" "$RES/tectonic"
 if [ ! -d "$RES/TeXCache" ]; then
     # Never a shared folder such as /tmp: whatever is in the seed ships inside the app.
-    SEED="${TECTONIC_CACHE_SEED:-$HOME/Library/Application Support/LaTeX Workbench/TeXCache}"
-    if [ "${WORKBENCH_FRESH_CACHE:-0}" = 1 ] || [ ! -d "$SEED" ]; then
+    SEED="${TECTONIC_CACHE_SEED:-$HOME/Library/Application Support/Bivio/TeXCache}"
+    if [ "${BIVIO_FRESH_CACHE:-0}" = 1 ] || [ ! -d "$SEED" ]; then
         # Build the cache from scratch with the pinned Tectonic (CI, releases, clean Macs): the
         # packages the bundled examples and tests need, from Tectonic's own bundle.
         SEED="$PWD/build/texcache-seed"; WARMUP="$PWD/build/warmup"
@@ -65,10 +65,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>LaTeXWorkbench</string>
-<key>CFBundleIdentifier</key><string>local.latexworkbench.editor</string>
-<key>CFBundleName</key><string>LaTeX Workbench</string>
-<key>CFBundleDisplayName</key><string>LaTeX Workbench</string>
+<key>CFBundleExecutable</key><string>Bivio</string>
+<key>CFBundleIdentifier</key><string>io.github.kshtomar.bivio</string>
+<key>CFBundleName</key><string>Bivio</string>
+<key>CFBundleDisplayName</key><string>Bivio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.4.1</string>
 <key>CFBundleVersion</key><string>5</string>
@@ -84,15 +84,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 swiftc -swift-version 5 scripts/Icon.swift -o build/make-icon
-build/make-icon build/LaTeXWorkbench.iconset
+build/make-icon build/Bivio.iconset
 python3 scripts/make_icns.py
-/usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string LaTeXWorkbench" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string Bivio" "$APP/Contents/Info.plist"
 # Sign outside iCloud-backed Documents, where Finder metadata can race codesign.
-SIGNING_DIR="$(mktemp -d /private/tmp/workbench-sign.XXXXXX)"
+SIGNING_DIR="$(mktemp -d /private/tmp/bivio-sign.XXXXXX)"
 trap 'rm -rf "$SIGNING_DIR"' EXIT
-ditto --noextattr --norsrc "$APP" "$SIGNING_DIR/LaTeX Workbench.app"
-xattr -cr "$SIGNING_DIR/LaTeX Workbench.app"
-codesign --force --deep --sign - "$SIGNING_DIR/LaTeX Workbench.app"
-codesign --verify --deep --strict "$SIGNING_DIR/LaTeX Workbench.app"
-ditto --noextattr --norsrc "$SIGNING_DIR/LaTeX Workbench.app" "$APP"
+ditto --noextattr --norsrc "$APP" "$SIGNING_DIR/Bivio.app"
+xattr -cr "$SIGNING_DIR/Bivio.app"
+codesign --force --deep --sign - "$SIGNING_DIR/Bivio.app"
+codesign --verify --deep --strict "$SIGNING_DIR/Bivio.app"
+ditto --noextattr --norsrc "$SIGNING_DIR/Bivio.app" "$APP"
 printf 'Built %s\n' "$APP"

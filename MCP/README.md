@@ -1,18 +1,18 @@
-# LaTeX Workbench MCP
+# Bivio MCP
 
 This local integration controls the running macOS app rather than compiling an unrelated copy of the project. The installed app owns editor state and performs the same save, build, export, file and SyncTeX operations as its UI. Source files are not uploaded to a service.
 
 ## Installed entrypoints
 
-- App: `~/Applications/LaTeX Workbench.app`
-- Local plugin: `latex-workbench@latex-workbench-local`
-- Codex skill: `~/.codex/skills/latex-workbench/SKILL.md` (also bundled in the plugin)
-- Standalone MCP server: `node ~/Applications/LaTeX\ Workbench.app/Contents/Resources/MCP/server.mjs`
-- Deterministic MCP client: `~/.codex/skills/latex-workbench/scripts/workbench.sh`
+- App: `~/Applications/Bivio.app`
+- Local plugin: `bivio@bivio-local`
+- Codex skill: `~/.codex/skills/bivio/SKILL.md` (also bundled in the plugin)
+- Standalone MCP server: `node ~/Applications/LaTeX\ Bivio.app/Contents/Resources/MCP/server.mjs`
+- Deterministic MCP client: `~/.codex/skills/bivio/scripts/bivio.sh`
 
 The server/client bundles are self-contained JavaScript built with the official MCP SDK; they require Node.js, which is already installed on this Mac. The launcher checks PATH, `/opt/homebrew/bin/node`, and `/usr/local/bin/node`. An MCP host can launch the app's `Contents/Resources/MCP/run.sh` as a stdio server. The server advertises its tools even if the app is not running, and starts the installed app when a tool needs it. Explicit `--socket PATH` selects an existing test app and disables auto-launch.
 
-Plugin installation uses `codex plugin marketplace add <this folder>/marketplace` followed by `codex plugin add latex-workbench@latex-workbench-local`. The existing marketplace and plugin identities are retained on updates. Current chats may not refresh their native tool catalog; the skill's MCP client works without a chat restart.
+Plugin installation uses `codex plugin marketplace add <this folder>/marketplace` followed by `codex plugin add bivio@bivio-local`. The existing marketplace and plugin identities are retained on updates. Current chats may not refresh their native tool catalog; the skill's MCP client works without a chat restart.
 
 ## Live editor workflow
 
@@ -37,15 +37,15 @@ The 34 tools cover:
 - Package catalog: `search_packages`, `get_package`.
 - Symbols: `search_symbols`, `recognize_symbol`, `insert_symbol`.
 
-`workbench://state` is also exposed as a read-only MCP resource. Discover exact argument schemas through `tools/list` or the client `--list` command. `set_options` reflects the app's available compilers; inspect `get_state.engine` and `engines`. Current app builds do not download packages: missing packages are reported and the user installs them through the app. The legacy offline argument is accepted for compatibility but does not enable downloads.
+`bivio://state` is also exposed as a read-only MCP resource. Discover exact argument schemas through `tools/list` or the client `--list` command. `set_options` reflects the app's available compilers; inspect `get_state.engine` and `engines`. Current app builds do not download packages: missing packages are reported and the user installs them through the app. The legacy offline argument is accepted for compatibility but does not enable downloads.
 
 A filename rename preserves extensions, rejects collisions and updates open/main/export references. It does not rewrite `\input`, `\include` or `\includegraphics` references. Renaming an exported PDF does not change its source filename. File Info includes size/dates/type and available PDF properties.
 
 ## Local connection and limits
 
-The app listens on an owner-only Unix socket under `~/Library/Application Support/LaTeX Workbench/Agent/`. The normal endpoint is `editor.sock`. Its directory is mode 0700, its socket mode 0600, and the app verifies the connecting peer UID. There is no TCP/HTTP listener or remote account. The default stdio MCP provider talks to this endpoint. Separate review apps/tests use their own socket.
+The app listens on an owner-only Unix socket under `~/Library/Application Support/Bivio/Agent/`. The normal endpoint is `editor.sock`. Its directory is mode 0700, its socket mode 0600, and the app verifies the connecting peer UID. There is no TCP/HTTP listener or remote account. The default stdio MCP provider talks to this endpoint. Separate review apps/tests use their own socket.
 
-Project file tools are scoped to the open project, reject `..`, resolve symlink boundaries (including new subfolders), and deny internal `.workbench` paths. Explicit open/create-project tools can choose another local project. Requests have IDs, deadlines and size limits. Edits require content hashes; project requests require session IDs. No arbitrary shell execution tool is exposed. Opening a file in its default application follows normal macOS handlers.
+Project file tools are scoped to the open project, reject `..`, resolve symlink boundaries (including new subfolders), and deny internal `.bivio` paths. Explicit open/create-project tools can choose another local project. Requests have IDs, deadlines and size limits. Edits require content hashes; project requests require session IDs. No arbitrary shell execution tool is exposed. Opening a file in its default application follows normal macOS handlers.
 
 A timed-out/disconnected client does not imply an already-started action was rolled back. Inspect state before retrying a mutation. The integration controls the same user's local app; it is not a security boundary against other processes already running as that user. Images/PDFs are inspected through metadata or their app views rather than returned as source text. Screenshots remain necessary for visual layout review.
 
@@ -53,7 +53,7 @@ A timed-out/disconnected client does not imply an already-started action was rol
 
 `npm ci && npm run build` in this directory regenerates the bundled server, deterministic client and local plugin skill. The app build script includes the bundles in Resources/MCP. The package lock pins the official MCP SDK and schema dependency. Validation used the official SDK client over stdio and the real running app over the private socket, not mocked app responses.
 
-The current test registry is in `../tests/TestRegistry.swift`; `../scripts/test-changed.sh --only agent-bridge,compiler` runs the relevant suites. The standalone integration script accepts `WORKBENCH_TEST_ROOT` and `WORKBENCH_TEST_SOCKET`; use only disposable fixtures. Do not run it on a real user's project. The tests include live unsaved reads, stale/overlapping/invalid edits, disk conflicts, traversal/symlink rejection, compile failure/recovery, stale-export refusal, file/main-document actions, SyncTeX round trips, session changes and prompt compiler cancellation. Skill validation checks frontmatter and UI metadata; its fallback client is tested against the installed app.
+The current test registry is in `../tests/TestRegistry.swift`; `../scripts/test-changed.sh --only agent-bridge,compiler` runs the relevant suites. The standalone integration script accepts `BIVIO_TEST_ROOT` and `BIVIO_TEST_SOCKET`; use only disposable fixtures. Do not run it on a real user's project. The tests include live unsaved reads, stale/overlapping/invalid edits, disk conflicts, traversal/symlink rejection, compile failure/recovery, stale-export refusal, file/main-document actions, SyncTeX round trips, session changes and prompt compiler cancellation. Skill validation checks frontmatter and UI metadata; its fallback client is tested against the installed app.
 
 ## Recent feature workflows
 

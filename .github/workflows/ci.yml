@@ -21,7 +21,7 @@ jobs:
       - run: npm --prefix MCP audit --omit=dev --audit-level=moderate
       - run: scripts/test-changed.sh --all
         env:
-          WORKBENCH_FRESH_CACHE: "1"
+          BIVIO_FRESH_CACHE: "1"
       - if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:

@@ -54,7 +54,7 @@ final class ShortcutRecorder:NSButton {
     override func keyDown(with event:NSEvent) {if !accept(event) {super.keyDown(with:event)}}
 }
 final class SettingsFlippedView:NSView {override var isFlipped:Bool {true}}
-final class WorkbenchSettingsWindow:NSWindow {
+final class BivioSettingsWindow:NSWindow {
     override func performKeyEquivalent(with event:NSEvent)->Bool {
         if let recorder=firstResponder as? ShortcutRecorder,recorder.accept(event) {return true}
         return super.performKeyEquivalent(with:event)

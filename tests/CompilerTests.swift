@@ -34,7 +34,7 @@ func runCompilerTests(_ t: TestReport) throws {
     let updated=engine.build(main:main,output:root.appendingPathComponent("build-two"))
     try require(updated.success && PDFDocument(url:updated.pdf!)?.string?.contains("Second content") == true,"Dependency edit missing from PDF")
     t.pass("changed included file updates PDF")
-    try "\\undefinedWorkbenchCommand\n".write(to:child,atomically:true,encoding:.utf8)
+    try "\\undefinedBivioCommand\n".write(to:child,atomically:true,encoding:.utf8)
     let failed=engine.build(main:main,output:root.appendingPathComponent("build-error"))
     try require(!failed.success && failed.pdf == nil,"Invalid LaTeX incorrectly succeeded")
     try require(failed.issues.contains{$0.line == 1 && $0.file.contains("chapter")},"Error location not parsed: \(failed.log)")
@@ -87,7 +87,7 @@ private func runPackageFolderTests(_ t: TestReport, good: URL) throws {
 }
 
 /// pdfLaTeX, LuaLaTeX and TeX Live XeLaTeX run through latexmk (or the engine twice without it),
-/// with SyncTeX, no shell escape, file:line: errors, and Workbench's packages after TeX Live's.
+/// with SyncTeX, no shell escape, file:line: errors, and Bivio's packages after TeX Live's.
 private func runTeXLiveEngineTests(_ t: TestReport, pdf: URL) throws {
     let fm=FileManager.default
     let root=t.folder.appendingPathComponent("texlive"),folder=root.appendingPathComponent("Packages")
@@ -105,7 +105,7 @@ private func runTeXLiveEngineTests(_ t: TestReport, pdf: URL) throws {
         let lines=call.components(separatedBy:"\n")
         try require(result.success && result.pdf?.lastPathComponent == "doc.pdf","\(engine.title) build failed: \(result.log)")
         try require(lines.first == "latexmk" && lines.contains(flag) && lines.contains("-latexoption=-synctex=1") && lines.contains("-latexoption=-no-shell-escape") && lines.contains("-latexoption=-file-line-error") && lines.contains("-outdir=\(out.path)"),"\(engine.title) got the wrong latexmk arguments: \(call)")
-        try require(call.contains("TEXINPUTS=.::\(folder.path):"),"\(engine.title) should search Workbench's packages after TeX Live's own: \(call)")
+        try require(call.contains("TEXINPUTS=.::\(folder.path):"),"\(engine.title) should search Bivio's packages after TeX Live's own: \(call)")
     }
     let noLatexmk=Compiler(binary:base.binary,cache:base.cache,packageFolder:folder,texLive:try makeFakeTeXLive(in:root.appendingPathComponent("plain"),pdf:pdf,withLatexmk:false))
     try fm.createDirectory(at:root.appendingPathComponent("plain"),withIntermediateDirectories:true)
@@ -211,13 +211,13 @@ private func runSandboxTests(_ t: TestReport) throws {
     t.pass("the sandbox allows the network only for download builds, and system fonts load")
 }
 
-/// With a real TeX Live (MacTeX's /Library/TeX/texbin, or WORKBENCH_REAL_TEXLIVE_BIN), each of
+/// With a real TeX Live (MacTeX's /Library/TeX/texbin, or BIVIO_REAL_TEXLIVE_BIN), each of
 /// its engines builds in the sandbox, and LuaLaTeX's Lua can't read, write or run anything
 /// outside the project (CVE-2023-32700 let it run shell commands with shell escape off). Noted
 /// and skipped when TeX Live isn't installed.
 private func runRealTeXLiveTests(_ t: TestReport) throws {
     let fm=FileManager.default
-    let bin=ProcessInfo.processInfo.environment["WORKBENCH_REAL_TEXLIVE_BIN"] ?? "/Library/TeX/texbin"
+    let bin=ProcessInfo.processInfo.environment["BIVIO_REAL_TEXLIVE_BIN"] ?? "/Library/TeX/texbin"
     let live=TeXLive(bin:URL(fileURLWithPath:bin,isDirectory:true))
     guard live.has(.pdflatex),live.has(.lualatex) else {t.note("No TeX Live at \(bin): real pdfLaTeX/LuaLaTeX sandbox checks skipped");return}
     let root=t.folder.appendingPathComponent("real-texlive")

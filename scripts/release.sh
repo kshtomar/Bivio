@@ -1,12 +1,12 @@
 #!/bin/bash
-# Builds a release of LaTeX Workbench for download: signed with a Developer ID and the hardened
+# Builds a release of Bivio for download: signed with a Developer ID and the hardened
 # runtime, notarized by Apple, stapled, and zipped with its SHA-256 printed.
 #
-#   DEVELOPER_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=workbench scripts/release.sh
+#   DEVELOPER_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=bivio scripts/release.sh
 #   scripts/release.sh --adhoc     sign ad hoc with the hardened runtime, for checking it locally
 #
 # NOTARY_PROFILE names credentials saved once with:
-#   xcrun notarytool store-credentials workbench --apple-id you@example.com --team-id TEAMID
+#   xcrun notarytool store-credentials bivio --apple-id you@example.com --team-id TEAMID
 # Run it on a clean checkout (CI or a fresh clone), never with local overrides such as
 # TECTONIC_BINARY or TECTONIC_CACHE_SEED pointing at unreviewed files.
 set -euo pipefail
@@ -20,12 +20,12 @@ if [ "$ADHOC" = 0 ]; then
     [ -z "$(git status --porcelain)" ] || { echo "The working tree has uncommitted changes; release from a clean commit." >&2; exit 1; }
 fi
 IDENTITY="${DEVELOPER_ID:--}"
-APP="build/LaTeX Workbench.app"
+APP="build/Bivio.app"
 RES="$APP/Contents/Resources"
 
 # A fresh package cache from the pinned Tectonic, not one from this Mac.
 rm -rf "$RES/TeXCache"
-WORKBENCH_FRESH_CACHE=1 scripts/build.sh
+BIVIO_FRESH_CACHE=1 scripts/build.sh
 
 # Nested programs first, then the app; every one with the hardened runtime and a secure timestamp.
 sign() {
@@ -38,7 +38,7 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 codesign -dv "$APP" 2>&1 | grep -q 'flags=.*runtime' || { echo "The hardened runtime is not on." >&2; exit 1; }
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
-ZIP="build/LaTeX-Workbench-$VERSION.zip"
+ZIP="build/LaTeX-Bivio-$VERSION.zip"
 rm -f "$ZIP"
 if [ "$ADHOC" = 1 ]; then
     echo "Signed ad hoc with the hardened runtime (not for distribution)."
