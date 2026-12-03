@@ -1,0 +1,103 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,listings,xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,
+  backgroundcolor=\color{codebg},frame=single,rulecolor=\color{gray!40},
+  keywordstyle=\color{blue!60!black},commentstyle=\color{green!40!black},numbers=left,numberstyle=\tiny\color{gray}}
+
+% A figure if the file exists, otherwise a box saying how to make it.
+\newcommand{\plotfile}[2]{\begin{center}\IfFileExists{#1}{\includegraphics[width=.85\linewidth,height=.3\textheight,keepaspectratio]{#1}}{\fbox{\parbox[c][1.2in][c]{.8\linewidth}{\centering #2\\[4pt]\texttt{\detokenize{#1}}}}}\end{center}}
+
+\title{Numerical Integration: Trapezoid and Simpson Rules}
+\author{Sample Report}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This sample report compares two composite quadrature rules, the trapezoid rule and Simpson's rule, on a smooth test integral. It shows the error each rule makes as the number of subintervals grows and checks the observed convergence rates against theory. It exists to try Bivio: equations, a table, code listings, figures and cross-references.
+\end{abstract}
+
+\tableofcontents
+
+\section{Problem}\label{sec:problem}
+We approximate
+\begin{equation}\label{eq:integral}
+  I = \int_a^b f(x)\,dx
+\end{equation}
+by splitting $[a,b]$ into $n$ subintervals of width $h = (b-a)/n$, with nodes $x_k = a + kh$ for $k = 0,\dots,n$. The test case throughout is $f(x) = e^x$ on $[0,1]$, whose exact integral is $e - 1 \approx 1.718281828$.
+
+\section{Methods}\label{sec:methods}
+\subsection{Trapezoid rule}
+Replacing $f$ on each subinterval by the straight line through its endpoints gives
+\begin{equation}\label{eq:trapezoid}
+  T_n = h\left(\frac{f(x_0)}{2} + \sum_{k=1}^{n-1} f(x_k) + \frac{f(x_n)}{2}\right).
+\end{equation}
+For $f \in C^2[a,b]$ the error satisfies
+\begin{equation}
+  I - T_n = -\frac{(b-a)\,h^2}{12} f''(\xi) \quad\text{for some } \xi \in (a,b),
+\end{equation}
+so halving $h$ should divide the error by about four.
+
+\subsection{Simpson's rule}
+For even $n$, fitting a parabola through each pair of subintervals gives
+\begin{equation}\label{eq:simpson}
+  S_n = \frac{h}{3}\left(f(x_0) + 4\sum_{k \text{ odd}} f(x_k) + 2\sum_{\substack{k \text{ even}\\ 0<k<n}} f(x_k) + f(x_n)\right),
+\end{equation}
+with error
+\begin{equation}
+  I - S_n = -\frac{(b-a)\,h^4}{180} f^{(4)}(\xi),
+\end{equation}
+so halving $h$ should divide the error by about sixteen.
+
+\section{Results}\label{sec:results}
+Table~\ref{tab:errors} lists the absolute errors $|I - T_n|$ and $|I - S_n|$ for the test integral, and the ratio between successive errors. The ratios approach $4$ and $16$, the rates predicted in Section~\ref{sec:methods}.
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{rcccc}
+    \toprule
+    $n$ & $|I - T_n|$ & ratio & $|I - S_n|$ & ratio \\
+    \midrule
+    2   & $3.56\times10^{-2}$ & ---  & $5.79\times10^{-4}$ & ---   \\
+    4   & $8.94\times10^{-3}$ & 3.98 & $3.70\times10^{-5}$ & 15.6 \\
+    8   & $2.24\times10^{-3}$ & 4.00 & $2.33\times10^{-6}$ & 15.9 \\
+    16  & $5.59\times10^{-4}$ & 4.00 & $1.46\times10^{-7}$ & 16.0 \\
+    32  & $1.40\times10^{-4}$ & 4.00 & $9.12\times10^{-9}$ & 16.0 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Absolute errors for $\int_0^1 e^x\,dx$ and the ratio of each error to the next.}
+  \label{tab:errors}
+\end{table}
+
+Figure~\ref{fig:convergence} shows the same errors on logarithmic axes. The trapezoid errors fall along a line of slope $-2$ and Simpson's along a line of slope $-4$.
+
+\begin{figure}[h]
+  \plotfile{figures/convergence.pdf}{Run \texttt{code/run\_comparison.m} to create this figure.}
+  \caption{Absolute error against the number of subintervals.}
+  \label{fig:convergence}
+\end{figure}
+
+\section{Discussion}\label{sec:discussion}
+For the same number of function evaluations, Simpson's rule is far more accurate on this smooth integrand: at $n = 32$ its error is about $15\,000$ times smaller. The advantage depends on smoothness. For an integrand whose fourth derivative is large or undefined, such as $\sqrt{x}$ near $0$, both rules converge more slowly than the estimates above, and the gap between them narrows.
+
+Both rules reuse the function values at the nodes, so going from $n$ to $2n$ needs only the $n$ new midpoints. Richardson extrapolation of the trapezoid values, $(4T_{2n} - T_n)/3$, reproduces Simpson's rule exactly, which is one way to see where its higher order comes from.
+
+\section{Conclusion}
+The observed convergence matches the theory in Section~\ref{sec:methods}: second order for the trapezoid rule and fourth order for Simpson's rule, as Table~\ref{tab:errors} and Figure~\ref{fig:convergence} show. For smooth integrands Simpson's rule is the better default; the trapezoid rule remains useful for periodic integrands over a full period, where it converges much faster than its general error bound suggests.
+
+\clearpage
+\appendix
+\section{Code}\label{app:code}
+\subsection{Trapezoid rule}
+\lstinputlisting[language=Matlab]{code/trapezoid.m}
+\subsection{Simpson's rule}
+\lstinputlisting[language=Matlab]{code/simpson.m}
+\subsection{Comparison script}
+\lstinputlisting[language=Matlab]{code/run_comparison.m}
+
+\end{document}

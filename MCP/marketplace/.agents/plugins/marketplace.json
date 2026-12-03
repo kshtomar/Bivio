@@ -1,0 +1,12 @@
+{
+  "name": "bivio-local",
+  "plugins": [
+    {
+      "name": "bivio",
+      "source": {
+        "source": "local",
+        "path": "./plugins/bivio"
+      }
+    }
+  ]
+}

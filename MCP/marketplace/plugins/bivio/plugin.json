@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bivio",
+  "version": "0.2.1",
+  "description": "Agent tools for the local Bivio macOS app.",
+  "author": {
+    "name": "Local Bivio project"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Bivio",
+        "shortDescription": "Control your local LaTeX app",
+        "longDescription": "Control the live local LaTeX editor, compile/export PDFs, manage project files and settings, customize shortcuts, browse packages and look up handwritten symbols offline.",
+        "developerName": "Local Bivio project",
+        "category": "Productivity",
+        "capabilities": [],
+        "defaultPrompt": "Use Bivio to inspect my current project."
+      },
+      "requires_local_executor": true
+    }
+  }
+}

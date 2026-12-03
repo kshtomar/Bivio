@@ -1,0 +1,30 @@
+# Builds the app from a clean checkout (pinned, checksum-verified Tectonic and a package cache
+# built from scratch) and runs every test suite, including the security tests.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      - run: npm --prefix MCP ci
+      - run: npm --prefix MCP audit --omit=dev --audit-level=moderate
+      - run: scripts/test-changed.sh --all
+        env:
+          BIVIO_FRESH_CACHE: "1"
+      - if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: test-results
+          path: tests/artifacts/runs/
+          retention-days: 7
