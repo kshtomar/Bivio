@@ -1,0 +1,21 @@
+{
+  "name": "latex-workbench-mcp",
+  "version": "0.1.1",
+  "description": "Local MCP tools for the running LaTeX Workbench app",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/integration.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "private": true
+}

@@ -1,0 +1,85 @@
+import AppKit
+
+/// A test suite and the files whose behaviour it checks. scripts/test-changed.sh reads this list
+/// (through --list-tests) to run only the suites that cover the files a change touches.
+struct TestSuite {
+    enum Kind {
+        /// Runs without a window and returns; throwing fails the suite.
+        case headless((TestReport) throws -> Void)
+        /// Runs in the app's window after launch; must end with report.finish().
+        case window((AppController, TestReport) -> Void)
+        /// Opens a fixture project and stays running for the MCP tests (node MCP/tests/integration.mjs),
+        /// which the script runs against the app's bridge; the script stops the app afterwards.
+        case bridge((AppController, TestReport) -> Void)
+    }
+    let name: String
+    /// The test file that holds the suite; a change to it runs the suite.
+    let file: String
+    /// Source files the suite checks. An entry ending in "/" covers everything below that folder.
+    let covers: [String]
+    let kind: Kind
+    var kindName: String {
+        switch kind { case .headless: return "headless"; case .window: return "window"; case .bridge: return "bridge" }
+    }
+}
+
+/// Changes to these run every suite: they are shared by all tests or by the whole build.
+let sharedTestFiles = ["Sources/main.swift", "tests/TestKit.swift", "tests/TestRegistry.swift", "scripts/build.sh", "scripts/test-changed.sh"]
+
+let testSuites: [TestSuite] = [
+    TestSuite(name: "compiler", file: "tests/CompilerTests.swift",
+              covers: ["Sources/Compiler.swift", "Examples/Assignment 4/"], kind: .headless(runCompilerTests)),
+    TestSuite(name: "missing-packages", file: "tests/MissingPackagesTests.swift",
+              covers: ["Sources/Packages.swift"], kind: .headless(runMissingPackageTests)),
+    TestSuite(name: "package-catalog", file: "tests/PackageCatalogTests.swift",
+              covers: ["Sources/PackageCatalog.swift", "Vendor/TeXCatalog/", "scripts/make_catalog.py"], kind: .headless(runPackageCatalogTests)),
+    TestSuite(name: "package-descriptions", file: "tests/PackageDescriptionTests.swift",
+              covers: ["Sources/PackageDescription.swift"], kind: .headless(runPackageDescriptionTests)),
+    TestSuite(name: "synctex", file: "tests/SyncTeXTests.swift",
+              covers: ["Sources/SyncTeX.swift", "Vendor/SyncTeX/"], kind: .headless(runSyncTeXTests)),
+    TestSuite(name: "synctex-ui", file: "tests/SyncTeXUITests.swift",
+              covers: ["Sources/SyncTeX.swift", "Sources/Editor.swift", "Vendor/SyncTeX/"], kind: .window(runSyncTeXUITests)),
+    TestSuite(name: "file-actions", file: "tests/FileActionTests.swift",
+              covers: ["Sources/FileActions.swift"], kind: .window(runFileActionTests)),
+    TestSuite(name: "editor-ui", file: "tests/EditorUITests.swift",
+              covers: ["Sources/App.swift", "Sources/Editor.swift", "Examples/Welcome/"], kind: .window(runEditorUITests)),
+    TestSuite(name: "window-layout", file: "tests/WindowLayoutTests.swift",
+              covers: ["Sources/App.swift", "Sources/Layout.swift", "Sources/Editor.swift", "Sources/ActivityBar.swift"], kind: .window(runWindowLayoutTests)),
+    TestSuite(name: "install-bar", file: "tests/InstallBarTests.swift",
+              covers: ["Sources/AppPackages.swift", "Sources/Packages.swift"], kind: .window(runInstallBarTests)),
+    TestSuite(name: "package-browser", file: "tests/PackageBrowserTests.swift",
+              covers: ["Sources/PackageBrowser.swift", "Sources/PackageDescription.swift", "Sources/PackageCatalog.swift",
+                       "Sources/AppPackages.swift", "Sources/ActivityBar.swift", "Vendor/TeXCatalog/"], kind: .window(runPackageBrowserTests)),
+    TestSuite(name: "agent-bridge", file: "tests/AgentBridgeTests.swift",
+              covers: ["Sources/AgentAPI.swift", "Sources/AgentBridge.swift", "MCP/"], kind: .bridge(startAgentBridgeFixture)),
+]
+
+/// Handles --list-tests and --test <name> <folder>. Headless suites run and exit here; window
+/// and bridge suites return a start function to call once the app has launched.
+func testRequestedOnCommandLine() -> ((AppController) -> Void)? {
+    let args = CommandLine.arguments
+    if args.contains("--list-tests") {
+        print("shared\t-\t\(sharedTestFiles.joined(separator: ";"))")
+        for s in testSuites { print("\(s.name)\t\(s.kindName)\t\(([s.file] + s.covers).joined(separator: ";"))") }
+        exit(0)
+    }
+    guard let i = args.firstIndex(of: "--test") else { return nil }
+    guard args.count > i + 2, let suite = testSuites.first(where: { $0.name == args[i + 1] }) else {
+        fputs("Usage: --test <suite> <results folder>. Suites: \(testSuites.map(\.name).joined(separator: ", "))\n", stderr); exit(2)
+    }
+    let folder = URL(fileURLWithPath: args[i + 2], isDirectory: true)
+    try? FileManager.default.removeItem(at: folder)
+    let report = TestReport(suite: suite.name, folder: folder)
+    switch suite.kind {
+    case .headless(let run):
+        do { try run(report) } catch { report.fail(error.localizedDescription) }
+        report.finish()
+    case .window(let run), .bridge(let run):
+        // Window tests use a scratch Application Support folder and settings store of their own.
+        AppController.testRoot = folder
+        UserDefaults.standard.removePersistentDomain(forName: AppController.testDefaultsName)
+        // Started from a run-loop timer, not a main-queue block: waitUntil spins the run loop, and
+        // main-queue work (such as a build finishing) cannot run inside another main-queue block.
+        return { app in Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in run(app, report) } }
+    }
+}

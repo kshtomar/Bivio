@@ -1,0 +1,189 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,listings,xcolor}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,
+keepspaces=true,showstringspaces=false,frame=single,tabsize=4}
+\newcommand{\fillin}[1]{\textcolor{blue}{\textit{[Fill in: #1]}}}
+\newcommand{\plotfile}[2]{\begin{center}\IfFileExists{#1}{\includegraphics[width=.9\linewidth,height=.3\textheight,keepaspectratio]{#1}}{\fbox{\parbox[c][1.2in][c]{.85\linewidth}{\centering\fillin{#2}\\\texttt{\detokenize{#1}}}}}\end{center}}
+\newcommand{\logfile}[1]{\IfFileExists{#1}{\lstinputlisting{#1}}{\fillin{Run the experiment and include the complete Newton output here.}}}
+% Derivations and code are supplied. Replace blue prompts with your results.
+% The tables and section layout are organizational suggestions.
+\title{Math 128A: Programming Assignment 4}
+\author{\fillin{Your name}}
+\date{\fillin{Submission date}}
+\begin{document}
+\begin{center}
+{\Large Math 128A: Programming Assignment 4}\\[6pt]
+\fillin{Your name}\quad |\quad \fillin{Submission date}
+\end{center}
+\section*{Problem 1: Newton iteration}
+\subsection*{From the ODE to backward Euler}
+The exact solution satisfies
+\[
+y(t_{i+1})=y(t_i)+\int_{t_i}^{t_{i+1}}f(t,y(t))\,dt.
+\]
+Approximating the integral using its right endpoint gives
+\[
+w_{i+1}=w_i+h f(t_{i+1},w_{i+1}),\qquad h=(b-a)/N.
+\]
+The function $f$ comes from the differential equation; backward Euler
+specifies the discretization. The next value appears on both sides,
+so each time step requires an equation solve.
+\subsection*{Residual and Newton update}
+Fix $w_i,h,t_{i+1}$ and let $z$ denote the unknown next value. Define
+\[
+g_i(z)=z-w_i-hf(t_{i+1},z),\qquad g_i'(z)=1-hf_y(t_{i+1},z).
+\]
+The backward Euler equation is equivalent to $g_i(z)=0$.
+Substituting into Newton's formula gives
+\[
+\boxed{z^{(k+1)}=z^{(k)}-
+\frac{z^{(k)}-w_i-hf(t_{i+1},z^{(k)})}{1-hf_y(t_{i+1},z^{(k)})}},
+\qquad z^{(0)}=w_i.
+\]
+Here $i$ counts time steps and $k$ counts Newton iterations within a step.
+Once $|z^{(k+1)}-z^{(k)}|<\texttt{tol}$, the accepted iterate is stored as
+$w_{i+1}$. A zero denominator makes the Newton update undefined.
+\subsection*{Background: convergence versus accuracy}
+For a twice continuously differentiable residual with a simple root
+$g_i(z_*)=0$, $g_i'(z_*)\ne0$, Newton converges quadratically when started
+sufficiently close to the root. This local result does not guarantee
+convergence from every starting guess.
+
+Under suitable smoothness and Lipschitz assumptions, backward Euler has
+one-step error $O(h^2)$ when started from the exact solution and global
+error $O(h)$ on a fixed interval, assuming sufficiently accurate implicit
+solves. Thus backward Euler is first order in time even when Newton's
+inner iterations converge quadratically. These are explanatory background
+facts; separate proofs of these convergence results are not requested.
+\clearpage
+\section*{Problem 2: MATLAB implementation}
+The outer loop advances through time. At each time step the inner loop
+starts from the previous solution value, evaluates the Newton update,
+prints the iterate and update, and tests the change between successive
+iterates. Exhausting \texttt{maxiter} without convergence raises an error.
+MATLAB entry \texttt{w(i)} represents mathematical $w_{i-1}$.
+\lstinputlisting[language=Matlab]{code/backeuler.m}
+% Run code/verify_backeuler.m privately. Do not include that test in the report.
+\clearpage
+\section*{Problem 3(a): RK4 stability prediction}
+The assigned problem is
+\[
+y'=y^2(1-y),\quad 0\le t\le2000,\quad y(0)=0.9.
+\]
+The right-hand side and derivative are
+\[
+f(y)=y^2-y^3,\qquad f_y(y)=2y-3y^2.
+\]
+Since $f(1)=0$, the value $1$ is an equilibrium. Writing $y=1+e$ and
+retaining the linear term yields $e'\approx f_y(1)e=-e$.
+Thus the relevant linearized parameter is $\lambda\approx-1$.
+
+The supplied RK4 real-axis stability interval is approximately
+$-2.7853\le h\lambda\le0$. Substituting $\lambda=-1$ gives
+\[
+h\le2.7853,\qquad \frac{2000}{N}\le2.7853,\qquad
+N\ge\frac{2000}{2.7853}\approx718.0555.
+\]
+Rounding upward gives the predicted threshold
+\[
+\boxed{N_{\mathrm{predicted}}=719}.
+\]
+This is a linearized stability estimate near the equilibrium, not an
+accuracy guarantee for the nonlinear equation.
+\section*{Problem 3(b): Numerical RK4 check}
+The script chooses approximately 10 percent fewer and more steps:
+\[
+N_{\mathrm{low}}=\lfloor0.9(719)\rfloor=647,\qquad
+N_{\mathrm{high}}=\lceil1.1(719)\rceil=791.
+\]
+These are planned inputs; the outputs below must come from actual runs.
+\begin{center}\begin{tabular}{@{}ccc@{}}\toprule
+$N$ & $h=2000/N$ & Computed $w_N$\\\midrule
+647 & \fillin{value} & \fillin{value}\\
+791 & \fillin{value} & \fillin{value}\\\bottomrule
+\end{tabular}\end{center}
+\begin{figure}[htbp]
+\plotfile{figures/rk4_comparison.pdf}{Insert your RK4 comparison plot.}
+\caption{\fillin{Describe the plotted runs using your own results.}}
+\end{figure}
+\fillin{Check whether each final value is near 1. Describe any oscillation,
+unexpected growth, overflow, or failure. Does the behavior support the prediction?}
+\clearpage
+\section*{Problem 3(c): A-stability of backward Euler}
+Apply backward Euler to $y'=\lambda y$:
+\[
+w_{i+1}=w_i+h\lambda w_{i+1},\qquad
+(1-h\lambda)w_{i+1}=w_i.
+\]
+Consequently $w_{i+1}=R(h\lambda)w_i$, where
+\[
+R(z)=\frac{1}{1-z}.
+\]
+A-stability means the stability region contains the entire left half-plane.
+Write $z=x+\mathrm{i}q$ with $x\le0$. Then
+\[
+|1-z|^2=(1-x)^2+q^2\ge1,
+\qquad |R(z)|=\frac{1}{|1-z|}\le1.
+\]
+There is no pole in this half-plane. Therefore backward Euler is A-stable.
+For the linear test problem with $\operatorname{Re}\lambda\le0$, stability
+places no upper bound on $h$, so any positive integer step count is allowed
+by this criterion. The argument assumes the implicit equation is solved
+exactly. It does not guarantee accuracy at large step sizes or Newton
+convergence for a nonlinear problem. The nonlinear experiment must still
+be inspected.
+\section*{Problem 3(d): Backward Euler experiments}
+Use $N=1,5,10$, giving $h=2000,400,200$, respectively, with
+\texttt{maxiter = 20} and \texttt{tol = 1e-12}.
+For the combustion equation the residual and derivative specialize to
+\[
+g_i(z)=z-w_i-hz^2(1-z),\qquad g_i'(z)=1-h(2z-3z^2).
+\]
+The resulting Newton iteration is
+\[
+z^{(k+1)}=z^{(k)}-
+\frac{z^{(k)}-w_i-h(z^{(k)})^2(1-z^{(k)})}
+{1-h(2z^{(k)}-3(z^{(k)})^2)},\qquad z^{(0)}=w_i.
+\]
+The general solver evaluates these expressions through its function inputs.
+\clearpage
+\subsection*{Problem 3(d): Results and observations}
+\begin{figure}[htbp]
+\plotfile{figures/backward_euler_comparison.pdf}{Insert your backward Euler plots.}
+\caption{\fillin{Describe the three runs using your own results.}}
+\end{figure}
+\begin{center}\begin{tabular}{@{}cccc@{}}\toprule
+$N$ & $h$ & Computed $w_N$ & Observed behavior\\\midrule
+1 & 2000 & \fillin{value} & \fillin{observation}\\
+5 & 400 & \fillin{value} & \fillin{observation}\\
+10 & 200 & \fillin{value} & \fillin{observation}\\\bottomrule
+\end{tabular}\end{center}
+\fillin{Do the values approach 1, oscillate, or grow unexpectedly? Does the
+method appear stable? Support your answer with the plots and computed values.
+Keep stability, accuracy, and Newton convergence distinct.}
+\clearpage
+\subsection*{Complete Newton convergence output}
+The script saves a separate log for each run. Include every time step,
+with iteration numbers, iterates, and updates visible.
+\subsubsection*{$N=1$}
+\logfile{logs/newton_N1.txt}
+\subsubsection*{$N=5$}
+\logfile{logs/newton_N5.txt}
+\subsubsection*{$N=10$}
+\logfile{logs/newton_N10.txt}
+\fillin{Describe whether each run met the tolerance within 20 iterations.
+Use the logs as evidence; do not treat this as the A-stability proof.}
+\clearpage
+\section*{Appendix: MATLAB commands and supporting code}
+\subsection*{Experiment commands for Problems 3(b) and 3(d)}
+\lstinputlisting[language=Matlab]{code/assignment4_commands.m}
+\subsection*{RK4 routine}
+\lstinputlisting[language=Matlab]{code/rk4.m}
+% Review all supplied mathematics/code. Run the private verification first.
+% Fill all results and observations, include plots/logs, remove blue prompts.
+% Exclude the private verification test from the submitted report.
+\end{document}

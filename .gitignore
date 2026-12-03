@@ -1,0 +1,6 @@
+build/
+tests/artifacts/
+.DS_Store
+MCP/node_modules/
+MCP/dist/
+.backup-*/

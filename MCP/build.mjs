@@ -1,0 +1,13 @@
+import {build} from 'esbuild';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=path.dirname(fileURLToPath(import.meta.url));
+const banner="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);";
+await Promise.all(['server','client'].map(name=>build({entryPoints:[path.join(root,name+'.mjs')],bundle:true,platform:'node',format:'esm',banner:{js:banner},outfile:path.join(root,'dist',name==='client'?'call.mjs':'server.mjs')})));
+const plugin=path.join(root,'marketplace/plugins/latex-workbench');
+await fs.copyFile(path.join(root,'dist/server.mjs'),path.join(plugin,'server/server.mjs'));
+await fs.copyFile(path.join(root,'dist/call.mjs'),path.join(plugin,'server/call.mjs'));
+await fs.cp(path.join(root,'skills/latex-workbench'),path.join(plugin,'skills/latex-workbench'),{recursive:true});
+await fs.rm(path.join(plugin,'skills/workbench'),{recursive:true,force:true});
+console.log('Built local MCP server, client and plugin skill');

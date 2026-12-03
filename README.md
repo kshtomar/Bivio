@@ -1,0 +1,95 @@
+# LaTeX Workbench — local LaTeX
+
+A free native macOS test app: local source editor, bundled Tectonic compiler, and native PDF preview. No browser, server, account, or subscription is needed for the editor.
+
+## Open the installed app
+
+Open `~/Applications/LaTeX Workbench.app` in Finder, or search for LaTeX Workbench with Spotlight.
+
+- **File → Open Assignment 4 Test Copy** opens an independent editable copy of the assignment report. The original assignment files are unchanged.
+- **File → Open Project or TeX File… (⌘O)** accepts either a project folder or the main `.tex` file.
+- **File → New Project… (⌘N)** creates a project containing `main.tex`.
+- Select a source file in the left sidebar; use the outline to jump to a section.
+- Choose the **Main document** at bottom left for multi-file projects.
+
+## Edit, preview, and export
+
+Edits save after 0.8 seconds without typing. With **Auto** checked, saving triggers compilation and updates the PDF. Files changed by another editor or by an assistant are also detected and rebuilt. **⌘B** compiles manually; **⌘S** saves. **⌘F** opens native search. The **Insert** menu provides common LaTeX structures.
+
+Compiling only ever uses packages that are already installed; nothing is downloaded on its own. When a build needs packages that aren't installed, a bar above the PDF lists all of them (the app reads every `\documentclass`, `\usepackage` and `\RequirePackage` in the project, so you see the whole list at once) and flags names the compiler doesn't offer, which are usually misspellings. Click **Install** to download them and recompile. The included welcome project and assignment compile from the packages that ship with the app. There is no Offline switch any more: builds never go online, and installing only happens when you click Install. No source-upload service is used; compilation runs locally.
+
+A failed build keeps the previous successful PDF. Open **Build log** to read compiler output, then click an error location to jump to its source. **Stop** cancels the active build. Runaway builds time out after 120 seconds. Use **Fit**, **+**, and **−** for PDF zoom; **⌘E** or **Export PDF** saves `main.pdf` beside `main.tex` (using the actual main-document filename). It compiles pending edits first, even when Auto is off. The exported PDF appears immediately in the Files sidebar and remains listed when you reopen the project. Click a PDF in Files to show it in the preview pane, in the same window, while your source stays in the editor; **Back to Document PDF** returns to the compiled PDF. File → Reveal Exported PDF in Finder locates it.
+
+**Source ↔ PDF navigation:** double or triple click a source word to jump to its PDF location. Triple click PDF text to open the corresponding source file and select the word. **⌘J** jumps from the source cursor; **⇧⌘J** jumps from a PDF text selection. These commands are also in the Navigate menu. A source jump saves and rebuilds pending edits, including with Auto off. Reverse jumps from an outdated PDF first rebuild; click again when compilation finishes. The mappings come from SyncTeX, with word refinement inside mapped lines and boxes. Macros, equations, generated content and unusual text transformations can resolve to a containing line or typeset box rather than an exact word. Navigation highlights do not become PDF annotations or alter exports.
+
+The app does not currently contain a ChatGPT panel or microphone. You can keep this Codex chat beside the editor. Voice conversation is a separate feature of the ChatGPT/Codex desktop app, subject to its availability and usage limits.
+
+## File actions
+
+Right click any file in Files for Open, Open With Default App, Rename, Duplicate, Copy Path, Copy Relative Path, Reveal in Finder, File Info, and Delete. Delete acts at once, without a confirmation, and moves the file to the Trash, so it can be put back from there. Deleting the open file discards its unsaved edits; deleting the main document makes another .tex file the main document. TeX files also offer Set as Main Document. File Info shows size, creation/modification dates, type and full path, plus available PDF metadata and page count.
+
+Renaming preserves the extension (adds it if omitted), rejects existing destinations, and updates the open source/main-document/export references. Pending source edits are saved first. Renaming a main TeX document recompiles it; future exports use its new stem. References inside TeX, such as `\input{chapter}`, must be updated manually when an included file is renamed. Renaming an exported PDF does not rename its TeX source; future exports still use the main TeX filename. Duplicate copies the file beside the original with a unique name.
+
+## Files and recovery
+
+- Source files stay in the project folder you opened.
+- Each saved file's preceding version is stored in `.folio/backups/`, mirroring its relative path. This is a single previous version, not full history.
+- Temporary builds and logs live in `.folio/builds/`. Older builds are pruned, while the currently displayed successful build is retained.
+- `.folio/project.json` remembers the main document.
+- LaTeX Workbench's package cache and writable example copies live in `~/Library/Application Support/LaTeX Workbench/`.
+- If the current file changed externally while you have unsaved edits, LaTeX Workbench asks whether to reload or save your edits separately instead of silently overwriting it.
+
+The UI test project is disposable test material, but any edits you have made there are preserved. You may use File → Reveal Project in Finder to locate it.
+
+## Build from source
+
+This prototype targets Apple Silicon Macs with macOS 14 or newer. It uses Swift, AppKit, and PDFKit. The existing Command Line Tools on this Mac can build it; the full Xcode app is not required by this build script.
+
+Run `./scripts/build.sh` in this folder. The bootstrap script copies Tectonic from this Mac's existing runtime. It reuses an existing package seed; `TECTONIC_CACHE_SEED` can select another cache. Example projects are self-contained under `Examples/`. To bootstrap on another Mac, replace those two source paths with a Tectonic binary and its package cache. The installed app itself does not depend on Codex's runtime or those bootstrap paths.
+
+`build/LaTeX Workbench.app` is the build output. Signing is staged in a temporary directory to avoid cloud-folder metadata races; the installed copy in `~/Applications` is separately signed and verified. This personal build is ad-hoc signed, not Apple-notarized for distribution.
+
+## Test evidence and limits
+
+Tests live in `tests/`, one suite per area, each covering specific source files. `scripts/test-changed.sh` runs only the suites that cover what changed since the last git commit (`--all` runs everything); see `TESTING.md`. The app is an early personal test build. It does not yet provide collaborative editing, full language-server completion, arbitrary external TeX tools such as Biber, or App Store distribution.
+
+## Design and third-party components
+
+The interface follows familiar LaTeX-editor conventions: project files, source/PDF split, manual/automatic compile, and diagnostic output. No Overleaf or Texifier proprietary code or assets were copied. Overleaf's public compilation guide informed the interaction model: https://docs.overleaf.com/getting-started/recompiling-your-project
+
+Tectonic is a separate bundled open-source compiler: https://tectonic-typesetting.github.io/ (MIT licensed). The starter cache contains TeX Live resources under their respective licenses. These resources are included here for this user's local test environment, not as a public redistribution package. SyncTeX by Jérôme Laurens is bundled as a standalone helper linked to system zlib. Its official source and pinned revision are recorded in `Vendor/SyncTeX/UPSTREAM.md`; its MIT license is included in the app. macOS supplies AppKit and PDFKit.
+
+## Current folders
+
+- App source and tests: `/Users/kshitij.tomar/Projects/LaTeX Workbench`
+- Installed app: `/Users/kshitij.tomar/Applications/LaTeX Workbench.app`
+- Assignment 4 report: `/Users/kshitij.tomar/Documents/LaTeX Projects/Programming Assignment 4`
+
+The assignment handout remains in Downloads. The report, MATLAB files, figure/log folders, and ZIP were moved out of halo 2 without changing their content.
+
+## Browsing packages
+
+A narrow bar down the left edge of the window has two icons: **Editor** (a page: files, source and PDF; selected when the app opens) and **Packages** (a box: the package browser). Hover over an icon to see its name. One click switches between them, all in the same window; File → Editor (⌘1) and File → Packages (⌘2) do the same. Search by name or by what a package does (for example `coloured boxes` or `longtable`, which is found inside the `tools` bundle), filter by topic, or show only installed packages. Each package shows its summary, whether it is installed, version, license, topics, the packages it needs, and its description.
+
+- **Install** downloads that one package and the files it needs. It is the only way the browser downloads anything.
+- **Uninstall** appears for packages you installed (with Install here or in the Install bar). It removes that package's files; packages it pulled in are listed separately and can be uninstalled on their own. Packages that ship with Workbench can't be uninstalled, so basic documents always compile. A green check beside a package's name means it is installed.
+- **Import command** shows the line a document needs, such as `\usepackage{booktabs}` (or `\documentclass{…}` for a class).
+- In descriptions, LaTeX that produces something (maths, and commands that draw something such as `\fbox{…}`) is shown like a displayed equation: the code centred on its own line with its typeset result centred just beneath, before the text continues. Commands with nothing to show, such as `\footnote` or `\usepackage{…}`, stay in the sentence as small code chips. Previews are compiled from installed packages only; anything that can't be compiled shows as code alone.
+- **Add to Document** inserts `\usepackage{…}` after the open document's last `\usepackage` line (⌘Z undoes it) and refuses duplicates.
+- **View on CTAN** opens the package's ctan.org page in your web browser.
+
+The list comes from TeX Live's package database (3,950 LaTeX packages and classes, 2.2 MB); see `Vendor/TeXCatalog/UPSTREAM.md`. 2,905 of them are in Workbench's compiler; the others are newer and are marked as not installable yet.
+
+## Packages and images
+
+Use `\usepackage{packagename}` in your source. If it isn't installed, the build stops and the Install bar names it; clicking **Install** downloads it, plus the files it depends on, into the app cache. After that it works offline. AI assistants connected to the app see missing packages in the build result but cannot install them. This has been verified with a previously uncached `enumitem` package. There is no separate TeX Live package-manager UI; external build tools and arbitrary system binaries are not installed by this process.
+
+Place images in your document folder, for example `images/plot.png`, and use:
+
+```tex
+\usepackage{graphicx} % in the preamble
+% inside the document:
+\includegraphics[width=0.8\linewidth]{images/plot.png}
+```
+
+PNG and PDF figures have been compiled and their embedded image/form objects verified. PNG, JPG and JPEG images appear in Files with image icons, including files in subfolders. Newly added images are detected automatically. Click an image to show it in the preview pane without replacing the source editor; right-click for Rename, File Info, Duplicate and other file actions.

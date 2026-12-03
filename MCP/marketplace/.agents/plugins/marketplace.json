@@ -1,0 +1,12 @@
+{
+  "name": "latex-workbench-local",
+  "plugins": [
+    {
+      "name": "latex-workbench",
+      "source": {
+        "source": "local",
+        "path": "./plugins/latex-workbench"
+      }
+    }
+  ]
+}

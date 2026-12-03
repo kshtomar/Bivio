@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "latex-workbench",
+  "version": "0.1.1",
+  "description": "Agent tools for the local LaTeX Workbench macOS app.",
+  "author": {
+    "name": "Local Workbench project"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "LaTeX Workbench",
+        "shortDescription": "Control your local LaTeX app",
+        "longDescription": "Read and edit the live Workbench editor, compile and export PDFs, manage project files and navigate between source and PDF. Runs locally on this Mac.",
+        "developerName": "Local Workbench project",
+        "category": "Productivity",
+        "capabilities": [],
+        "defaultPrompt": "Use LaTeX Workbench to inspect my current project."
+      },
+      "requires_local_executor": true
+    }
+  }
+}
