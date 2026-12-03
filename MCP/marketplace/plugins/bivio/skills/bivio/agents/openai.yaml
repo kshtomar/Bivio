@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bivio"
+  short_description: "Edit and compile in your local LaTeX app"
+  default_prompt: "Use $bivio to inspect my current project and help edit my document."

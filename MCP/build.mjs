@@ -9,5 +9,4 @@ const plugin=path.join(root,'marketplace/plugins/bivio');
 await fs.copyFile(path.join(root,'dist/server.mjs'),path.join(plugin,'server/server.mjs'));
 await fs.copyFile(path.join(root,'dist/call.mjs'),path.join(plugin,'server/call.mjs'));
 await fs.cp(path.join(root,'skills/bivio'),path.join(plugin,'skills/bivio'),{recursive:true});
-await fs.rm(path.join(plugin,'skills/bivio'),{recursive:true,force:true});
 console.log('Built local MCP server, client and plugin skill');

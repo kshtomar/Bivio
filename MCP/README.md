@@ -6,13 +6,13 @@ This local integration controls the running macOS app rather than compiling an u
 
 - App: `~/Applications/Bivio.app`
 - Local plugin: `bivio@bivio-local`
-- Codex skill: `~/.codex/skills/bivio/SKILL.md` (also bundled in the plugin)
+- Codex skill: `skills/bivio/SKILL.md` inside the installed plugin (`bivio:bivio`)
 - Standalone MCP server: `node ~/Applications/Bivio.app/Contents/Resources/MCP/server.mjs`
-- Deterministic MCP client: `~/.codex/skills/bivio/scripts/bivio.sh`
+- Deterministic MCP client: `skills/bivio/scripts/bivio.sh` inside the installed plugin
 
 The server/client bundles are self-contained JavaScript built with the official MCP SDK; they require Node.js, which is already installed on this Mac. The launcher checks PATH, `/opt/homebrew/bin/node`, and `/usr/local/bin/node`. An MCP host can launch the app's `Contents/Resources/MCP/run.sh` as a stdio server. The server advertises its tools even if the app is not running, and starts the installed app when a tool needs it. Explicit `--socket PATH` selects an existing test app and disables auto-launch.
 
-Plugin installation uses `codex plugin marketplace add <this folder>/marketplace` followed by `codex plugin add bivio@bivio-local`. The existing marketplace and plugin identities are retained on updates. Current chats may not refresh their native tool catalog; the skill's MCP client works without a chat restart.
+Plugin installation uses `codex plugin marketplace add <this folder>/marketplace` followed by `codex plugin add bivio@bivio-local`. The existing marketplace and plugin identities are retained on updates. The plugin bundles both the skill and fallback client; a separate copy in `~/.codex/skills/bivio/` is unnecessary and creates duplicate discovery entries. Resolve the fallback path relative to the loaded plugin skill rather than hardcoding a versioned cache directory. Current chats may not refresh their native tool catalog; the skill's MCP client works without a chat restart.
 
 ## Live editor workflow
 
@@ -43,7 +43,7 @@ A filename rename preserves extensions, rejects collisions and updates open/main
 
 ## Local connection and limits
 
-The app listens on an owner-only Unix socket under `~/Library/Application Support/Bivio/Agent/`. The normal endpoint is `editor.sock`. Its directory is mode 0700, its socket mode 0600, and the app verifies the connecting peer UID. There is no TCP/HTTP listener or remote account. The default stdio MCP provider talks to this endpoint. Separate review apps/tests use their own socket.
+The app listens on an owner-only Unix socket under `~/Library/Application Support/Bivio/Agent/`. The normal endpoint is `bivio.sock`. Its directory is mode 0700, its socket mode 0600, and the app verifies the connecting peer UID. There is no TCP/HTTP listener or remote account. The default stdio MCP provider talks to this endpoint. Separate review apps/tests use their own socket.
 
 Project file tools are scoped to the open project, reject `..`, resolve symlink boundaries (including new subfolders), and deny internal `.bivio` paths. Explicit open/create-project tools can choose another local project. Requests have IDs, deadlines and size limits. Edits require content hashes; project requests require session IDs. No arbitrary shell execution tool is exposed. Opening a file in its default application follows normal macOS handlers.
 
@@ -67,4 +67,4 @@ Symbol search returns catalog IDs, LaTeX commands, required imports and text/mat
 
 `activate_view` can open Editor, Packages, Symbols, or Settings (Compilation/Editor/Shortcuts pane). `get_state` reports `active_view`, `settings_visible`, `settings_pane` and `settings_sha256`. Activity view and Settings visibility are separate because Settings is a separate window. `open_file` shows image/PDF files in the native preview pane; `open_external` explicitly opens another app. These tools do not return screenshot/image bytes; use native visual inspection for layout.
 
-See [../BUILDING.md](../BUILDING.md) for updating the app, generated MCP bundles, standalone skill and installed plugin together. The official-SDK integration suite discovers all 34 advertised tools and exercises these feature workflows alongside source, compile/export, file and SyncTeX regressions.
+See [../BUILDING.md](../BUILDING.md) for updating the app, generated MCP bundles and installed plugin together. The official-SDK integration suite discovers all 34 advertised tools and exercises these feature workflows alongside source, compile/export, file and SyncTeX regressions.
