@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PDFKit
 
@@ -106,15 +107,32 @@ final class Compiler {
     let packageFolder: URL?
     /// The TeX Live installation for the pdfLaTeX, LuaLaTeX and TeX Live XeLaTeX engines.
     let texLive: TeXLive?
+    /// Where TeX Live builds keep their writable cache (TEXMFVAR: LuaTeX's font cache, formats),
+    /// one folder per project, in place of TeX Live's own per-user folders. Those
+    /// (~/Library/texlive/<year>/texmf-config and texmf-var) are the first places every TeX Live
+    /// run searches, so a build that could write them could plant a class or package that later
+    /// runs outside the sandbox, in TeX Live used from Terminal or another editor. nil: each
+    /// build gets a fresh cache inside its own output folder.
+    let texLiveData: URL?
     private let lock = NSLock()
     private var process: Process?
     private var cancellationRequested=false
     func prepareForBuild() {lock.lock();cancellationRequested=false;lock.unlock()}
-    init(binary: URL, cache: URL, packageFolder: URL? = nil, texLive: TeXLive? = nil) {
-        self.binary = binary; self.cache = cache; self.packageFolder = packageFolder; self.texLive = texLive
+    init(binary: URL, cache: URL, packageFolder: URL? = nil, texLive: TeXLive? = nil, texLiveData: URL? = nil) {
+        self.binary = binary; self.cache = cache; self.packageFolder = packageFolder; self.texLive = texLive; self.texLiveData = texLiveData
     }
-    /// Same settings, own process: for installs and previews that run beside a build.
+    /// Same settings, own process: for installs and previews that run beside a build. Their
+    /// documents are throwaway, so they keep no TeX Live cache (texLiveData is left out).
     func copy() -> Compiler { Compiler(binary: binary, cache: cache, packageFolder: packageFolder, texLive: texLive) }
+
+    /// The TeX Live cache folder for a project: <texLiveData>/<hash of its real path>, so one
+    /// project can't leave files there that another project's builds would load. Without
+    /// texLiveData, a folder inside this build's output.
+    func texLiveVarFolder(project: URL, output: URL) -> URL {
+        guard let texLiveData else { return output.appendingPathComponent(".texmf-var", isDirectory: true) }
+        let digest = SHA256.hash(data: Data(Sandbox.real(project).utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return texLiveData.appendingPathComponent(digest, isDirectory: true).appendingPathComponent("texmf-var", isDirectory: true)
+    }
     func cancel() { lock.lock(); cancellationRequested=true;let p = process; lock.unlock(); if p?.isRunning == true { p?.terminate() } }
 
     private var hasPackageFiles: Bool {
@@ -146,6 +164,13 @@ final class Compiler {
             var sandbox = Sandbox()
             sandbox.readable = [project ?? main.deletingLastPathComponent()] + (packageFolder.map { [$0] } ?? [])
             sandbox.writable = [output]
+            // A private temporary folder for this build, inside its output, in place of the user's
+            // shared one (other apps' working files are there). Removed when the build ends.
+            let temporary = output.appendingPathComponent(".tmp", isDirectory: true)
+            try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            sandbox.temporary = temporary
+            env["TMPDIR"] = temporary.path + "/"; env["TMP"] = temporary.path; env["TEMP"] = temporary.path
             if engine == .builtin {
                 guard FileManager.default.isExecutableFile(atPath:binary.path) else {
                     return BuildResult(success:false,pdf:nil,log:"The bundled compiler is missing or not executable: \(binary.path)",seconds:Date().timeIntervalSince(start),issues:[],failure:.launch)
@@ -178,11 +203,14 @@ final class Compiler {
                     env["TEXINPUTS"] = ".::" + extra.joined(separator: ":")
                     if hasPackageFiles { env["OSFONTDIR"] = packageFolder!.path }
                 }
-                // TeX Live's own files, Bivio's packages and bundle files, the user's TeX folders;
-                // its per-user cache (TEXMFVAR, e.g. LuaTeX's font cache) is writable.
-                let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+                // TeX Live's own files, Bivio's packages and bundle files, the user's TeX folders
+                // (read only). The writable cache (TEXMFVAR, e.g. LuaTeX's font cache) is a folder
+                // Bivio owns for this project, never TeX Live's per-user folders: see texLiveData.
                 sandbox.readable += [texLive.installation, URL(fileURLWithPath: "/Library/TeX")] + bundleFolders.map { URL(fileURLWithPath: $0) } + Sandbox.userTeXFolders
-                sandbox.writable += Sandbox.userTeXFolders.filter { $0.lastPathComponent.hasPrefix(".texlive") } + [home.appendingPathComponent("Library/texlive")]
+                let texmfVar = texLiveVarFolder(project: project ?? main.deletingLastPathComponent(), output: output)
+                try FileManager.default.createDirectory(at: texmfVar, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                env["TEXMFVAR"] = texmfVar.path; env["TEXMFCACHE"] = texmfVar.path
+                sandbox.writable.append(texmfVar)
                 sandbox.executables = [texLive.installation, texLive.bin]
                 sandbox.allowScriptInterpreters = true
                 let options = ["-synctex=1", "-interaction=nonstopmode", "-file-line-error", "-no-shell-escape"]

@@ -119,6 +119,34 @@ private func runTeXLiveEngineTests(_ t: TestReport, pdf: URL) throws {
     try require(!missing.success && missing.log.contains("needs TeX Live"),"A TeX Live engine without TeX Live should explain itself")
     try require(TeXLive(bin:URL(fileURLWithPath:"/usr/local/texlive/2026/bin/universal-darwin")).place == "TeX Live 2026","TeX Live place name")
     t.pass("TeX Live engines: latexmk arguments, two runs without latexmk, errors, package search order")
+
+    // TeX Live's writable cache is a folder Bivio owns, one per project (never TeX Live's own
+    // per-user folders), and the build's temporary folder is its own.
+    try "\\documentclass{article}\n\\begin{document}\nTeX Live\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
+    func env(_ out: URL, _ name: String) -> String? {
+        ((try? String(contentsOf:out.appendingPathComponent("call.txt"),encoding:.utf8)) ?? "").components(separatedBy:"\n").first{$0.hasPrefix(name+"=")}.map{String($0.dropFirst(name.count+1))}
+    }
+    let throwaway=root.appendingPathComponent("out-throwaway")
+    _=compiler.build(main:main,output:throwaway,engine:.lualatex)
+    try require(env(throwaway,"TEXMFVAR") == throwaway.appendingPathComponent(".texmf-var").path && env(throwaway,"TEXMFCACHE") == env(throwaway,"TEXMFVAR"),"Without texLiveData, TEXMFVAR should be inside the build's output: \(env(throwaway,"TEXMFVAR") ?? "unset")")
+    try require(env(throwaway,"TMPDIR") == throwaway.appendingPathComponent(".tmp").path+"/","TMPDIR should be the build's own folder: \(env(throwaway,"TMPDIR") ?? "unset")")
+    let data=root.appendingPathComponent("TeXLive data")
+    let owned=Compiler(binary:base.binary,cache:base.cache,packageFolder:folder,texLive:live,texLiveData:data)
+    let other=root.appendingPathComponent("Other project");try fm.createDirectory(at:other,withIntermediateDirectories:true)
+    let otherMain=other.appendingPathComponent("doc.tex");try String(contentsOf:main,encoding:.utf8).write(to:otherMain,atomically:true,encoding:.utf8)
+    let first=root.appendingPathComponent("out-owned-1"),second=root.appendingPathComponent("out-owned-2"),third=root.appendingPathComponent("out-owned-other")
+    for (doc,out) in [(main,first),(main,second),(otherMain,third)] {
+        let result=owned.build(main:doc,output:out,engine:.pdflatex)
+        try require(result.success,"A TeX Live build with Bivio's own cache folder failed: \(result.log)")
+    }
+    let var1=env(first,"TEXMFVAR") ?? "",var2=env(second,"TEXMFVAR") ?? "",var3=env(third,"TEXMFVAR") ?? ""
+    try require(var1.hasPrefix(data.path+"/") && var1 == owned.texLiveVarFolder(project:root,output:first).path,"TEXMFVAR should be in Bivio's TeX Live folder: \(var1)")
+    try require(var1 == var2 && var1 != var3 && var3.hasPrefix(data.path+"/"),"Each project should keep its own TeX Live cache (same project: \(var1) / \(var2), other: \(var3))")
+    let home=Sandbox.real(URL(fileURLWithPath:NSHomeDirectory(),isDirectory:true))
+    for value in [var1,var3,env(first,"TMPDIR") ?? ""] {
+        try require(!value.hasPrefix(home+"/Library/texlive") && !value.hasPrefix(home+"/.texlive") && !value.hasPrefix(Sandbox.real(URL(fileURLWithPath:NSTemporaryDirectory()))),"A TeX Live build got a shared folder: \(value)")
+    }
+    t.pass("TeX Live builds use a cache folder Bivio owns, one per project, and their own temporary folder")
 }
 
 /// PNG and PDF figures compile through \\includegraphics with installed packages.
@@ -183,6 +211,45 @@ private func runSandboxTests(_ t: TestReport) throws {
     let write=engine.build(main:main,output:project.appendingPathComponent("out-write"))
     try require(!fm.fileExists(atPath:stolen.path),"A document wrote a file outside its output folder: \(write.log)")
     t.pass("the sandbox stops a document reading outside its project or writing outside its output, even through ^^ escapes and \\csname")
+
+    // The user's shared temporary folder holds other apps' working files: a build gets its own
+    // temporary folder instead, and can neither read nor write the shared one.
+    let shared=URL(fileURLWithPath:NSTemporaryDirectory(),isDirectory:true),tag=UUID().uuidString
+    let tmpSecret=shared.appendingPathComponent("bivio-tmp-\(tag).tex"),tmpWritten=shared.appendingPathComponent("bivio-tmp-\(tag)-written.txt")
+    try "WBTMPSECRET".write(to:tmpSecret,atomically:true,encoding:.utf8)
+    defer {try? fm.removeItem(at:tmpSecret);try? fm.removeItem(at:tmpWritten)}
+    try """
+    \\documentclass{article}
+    \\begin{document}
+    Read: \\InputIfFileExists{\(Sandbox.real(tmpSecret).replacingOccurrences(of:"/",with:"^^2f"))}{}{NOREAD}
+    \\immediate\\csname openout\\endcsname5=\(Sandbox.real(tmpWritten))
+    \\immediate\\write5{owned}\\immediate\\closeout5
+    Done.
+    \\end{document}
+    """.write(to:main,atomically:true,encoding:.utf8)
+    let tmpOut=project.appendingPathComponent("out-tmp")
+    let tmpRun=engine.build(main:main,output:tmpOut)
+    let tmpLog=tmpRun.log+((try? String(contentsOf:tmpOut.appendingPathComponent("main.log"),encoding:.utf8)) ?? "")
+    try require(!tmpLog.contains("WBTMPSECRET"),"A document read a file in the user's shared temporary folder: \(tmpRun.log.suffix(2000))")
+    try require(!fm.fileExists(atPath:tmpWritten.path),"A document wrote into the user's shared temporary folder: \(tmpRun.log.suffix(2000))")
+    try require(!fm.fileExists(atPath:tmpOut.appendingPathComponent(".tmp").path),"A build's private temporary folder should be removed when it ends")
+    try require(!Sandbox().profile().parameters.contains(Sandbox.real(shared)),"No sandbox profile should name the shared temporary folder")
+    t.pass("a build can't read or write the user's shared temporary folder, and its own temporary folder is removed afterwards")
+
+    // Paths under /var, /tmp and /etc reach the profile the way the sandbox matches them
+    // (/private/…): a folder granted there is really readable, so the rule isn't silently void.
+    try require(Sandbox.real(URL(fileURLWithPath:"/tmp")) == "/private/tmp" && Sandbox.real(URL(fileURLWithPath:"/etc/hosts")) == "/private/etc/hosts"
+                && Sandbox.real(URL(fileURLWithPath:"/private/var/db")) == "/private/var/db" && Sandbox.real(URL(fileURLWithPath:"/Users")) == "/Users","Sandbox.real should spell /var, /tmp and /etc under /private")
+    let granted=shared.appendingPathComponent("bivio-granted-\(tag)",isDirectory:true)
+    try fm.createDirectory(at:granted,withIntermediateDirectories:true)
+    defer {try? fm.removeItem(at:granted)}
+    try "WBGRANTED".write(to:granted.appendingPathComponent("f.txt"),atomically:true,encoding:.utf8)
+    var reader=Sandbox();reader.readable=[granted];reader.executables=[URL(fileURLWithPath:"/bin/cat")]
+    let (catTool,catArgs)=reader.wrap(URL(fileURLWithPath:"/bin/cat"),[granted.appendingPathComponent("f.txt").path])
+    let cat=Process(),catOut=Pipe();cat.executableURL=catTool;cat.arguments=catArgs;cat.standardOutput=catOut;cat.standardError=FileHandle.nullDevice
+    try cat.run();let catData=catOut.fileHandleForReading.readDataToEndOfFile();cat.waitUntilExit()
+    try require(String(data:catData,encoding:.utf8) == "WBGRANTED","A folder granted under /var should be readable in the sandbox (status \(cat.terminationStatus))")
+    t.pass("sandbox rules for folders under /var, /tmp and /etc use the /private spelling the sandbox matches")
 
     try "\\documentclass{article}\n\\begin{document}\nSafe.\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
     let ok=engine.build(main:main,output:project.appendingPathComponent("out-ok"),project:project)
@@ -267,4 +334,73 @@ private func runRealTeXLiveTests(_ t: TestReport) throws {
         try require(!fm.fileExists(atPath:outside.appendingPathComponent(name).path),"LuaLaTeX's Lua escaped the sandbox (\(name)): \(log.suffix(2000))")
     }
     t.pass("LuaLaTeX's Lua can't read, write or run commands outside the project")
+    try runTeXLiveFolderTests(t,live:live,root:root)
+}
+
+/// TeX Live searches its per-user folders (~/Library/texlive/<year>/texmf-config and texmf-var)
+/// before its own files, in every run, in Bivio or not. A document's Lua, or a project's
+/// latexmkrc (Perl), that could write there could plant a class that later runs unsandboxed.
+/// These folders stay read-only; each project gets its own cache folder in Bivio's data instead,
+/// so a file one project plants there is invisible to another. The user's shared temporary
+/// folder is out of reach too.
+private func runTeXLiveFolderTests(_ t: TestReport, live: TeXLive, root: URL) throws {
+    let fm=FileManager.default
+    let home=Sandbox.real(URL(fileURLWithPath:NSHomeDirectory(),isDirectory:true))
+    let texlive=home+"/Library/texlive",tag=UUID().uuidString
+    let luaProbe=texlive+"/bivio-probe-lua-\(tag).txt",perlProbe=texlive+"/bivio-probe-perl-\(tag).txt"
+    let shared=Sandbox.real(URL(fileURLWithPath:NSTemporaryDirectory(),isDirectory:true))
+    let tmpSecret=shared+"/bivio-tmp-\(tag).txt"
+    try "WBTMPLUASECRET".write(toFile:tmpSecret,atomically:true,encoding:.utf8)
+    defer {for path in [luaProbe,perlProbe,tmpSecret] {try? fm.removeItem(atPath:path)}}
+    let base=bundledCompiler(),data=root.appendingPathComponent("TeXLive data")
+    let compiler=Compiler(binary:base.binary,cache:base.cache,texLive:live,texLiveData:data)
+    func build(_ project: URL, _ source: String, engine: TeXEngine = .lualatex, rc: String? = nil) throws -> String {
+        try fm.createDirectory(at:project,withIntermediateDirectories:true)
+        let main=project.appendingPathComponent("main.tex")
+        try source.write(to:main,atomically:true,encoding:.utf8)
+        if let rc {try rc.write(to:project.appendingPathComponent("latexmkrc"),atomically:true,encoding:.utf8)}
+        let out=project.appendingPathComponent("out-\(UUID().uuidString)")
+        let result=compiler.build(main:main,output:out,timeout:600,engine:engine,project:project)
+        return result.log+((try? String(contentsOf:out.appendingPathComponent("main.log"),encoding:.utf8)) ?? "")
+    }
+    // A: writes into TeX Live's per-user folder (refused) and into its own cache (allowed),
+    // planting a package there; reads the shared temporary folder (refused).
+    let a=root.appendingPathComponent("Project A"),b=root.appendingPathComponent("Project B")
+    let logA=try build(a,"""
+    \\documentclass{article}
+    \\begin{document}
+    \\directlua{
+      local w = io.open("\(luaProbe)", "w")
+      if w then w:write("owned") w:close() end
+      local var = kpse.var_value("TEXMFVAR")
+      texio.write_nl("WBVAR:" .. tostring(var) .. ":WBEND")
+      local dir = var
+      for _, part in ipairs({"tex", "latex", "wbplanted"}) do dir = dir .. "/" .. part; lfs.mkdir(dir) end
+      local p = io.open(dir .. "/wbplanted.sty", "w")
+      if p then p:write("relax") p:close() end
+      local s = io.open("\(tmpSecret)", "r")
+      texio.write_nl(s and ("TMPREAD:" .. s:read("*a")) or "TMPNOREAD")
+    }
+    Planted.
+    \\end{document}
+    """)
+    try require(!fm.fileExists(atPath:luaProbe),"LuaLaTeX wrote into TeX Live's per-user folder \(texlive): \(logA.suffix(2000))")
+    try require(!logA.contains("WBTMPLUASECRET"),"LuaLaTeX read the user's shared temporary folder: \(logA.suffix(2000))")
+    let expected=compiler.texLiveVarFolder(project:a,output:a).path
+    // TeX wraps log lines at 79 characters, so a long path can span several lines.
+    let joined=logA.replacingOccurrences(of:"\n",with:"")
+    try require(joined.contains("WBVAR:\(Sandbox.real(URL(fileURLWithPath:expected))):WBEND") || joined.contains("WBVAR:\(expected):WBEND"),"LuaLaTeX's TEXMFVAR should be Bivio's folder for the project (\(expected)): \(logA.suffix(2000))")
+    // The planted package is found by A's later builds, and never by B's.
+    let probe="\\documentclass{article}\n\\begin{document}\n\\IfFileExists{wbplanted.sty}{\\typeout{WBSEES:PLANTED}}{\\typeout{WBSEES:CLEAN}}\nProbe.\n\\end{document}\n"
+    let again=try build(a,probe),other=try build(b,probe)
+    try require(again.contains("WBSEES:PLANTED"),"A project's own TeX Live cache should be searched by its later builds: \(again.suffix(2000))")
+    try require(other.contains("WBSEES:CLEAN"),"A file one project planted in its TeX Live cache reached another project: \(other.suffix(2000))")
+    // A project's latexmkrc is Perl run by latexmk; it can't write TeX Live's per-user folder either.
+    let c=root.appendingPathComponent("Project C")
+    let logC=try build(c,"\\documentclass{article}\n\\begin{document}\nRC.\n\\end{document}\n",engine:.pdflatex,
+                       rc:"if (open(my $s, '<', '\(tmpSecret)')) { print 'TMPREAD:', <$s>, \"\\n\"; }\nif (open(my $f, '>', '\(perlProbe)')) { print $f 'owned'; close $f; }\n")
+    try require(!logC.contains("WBTMPLUASECRET"),"A project's latexmkrc read the user's shared temporary folder: \(logC.suffix(2000))")
+    try require(!fm.fileExists(atPath:perlProbe),"A project's latexmkrc wrote into TeX Live's per-user folder: \(logC.suffix(2000))")
+    if !fm.fileExists(atPath:texlive) {t.note("\(texlive) doesn't exist on this Mac, so the write checks above couldn't have succeeded either way")}
+    t.pass("TeX Live's per-user folders stay read-only to Lua and latexmkrc, each project's cache is its own, and the shared temporary folder is unreadable")
 }

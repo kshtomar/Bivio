@@ -55,7 +55,8 @@ private func checkProjectSafeguards(_ app: AppController, _ t: TestReport) {
     app.agentProjectApproval = { folder, answer in asked.append(folder); answer(false) }
     let declined = agentCall(app, "open_project", ["path": hostile.path])
     t.check(errorCode(declined) == "USER_DECLINED" && asked.count == 1 && app.project?.path != hostile.path, "An agent opening a folder the user hasn't opened asks first, and a no keeps it closed")
-    for forbidden in [NSHomeDirectory(), NSHomeDirectory() + "/Library/Preferences", "/System/Library", "/"] {
+    // /etc and /var/db too: Foundation spells /private/etc as /etc, which the check must still catch.
+    for forbidden in [NSHomeDirectory(), NSHomeDirectory() + "/Library/Preferences", "/System/Library", "/", "/etc", "/private/etc", "/var/db"] {
         let refused = agentCall(app, "open_project", ["path": forbidden])
         t.check(errorCode(refused) == "FOLDER_NOT_ALLOWED", "An agent can't open \(forbidden) as a project: \(String(describing: errorCode(refused)))")
     }

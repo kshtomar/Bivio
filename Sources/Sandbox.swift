@@ -15,8 +15,10 @@ import Foundation
 /// - read: system folders, the compiler's own folder, the project, the output folder, the
 ///   package cache and folder, fonts, and (TeX Live) its installation and per-user TeX folders.
 ///   Nothing else in the home folder or on other volumes.
-/// - write: the output folder, the temporary folder, and the compiler's cache (built-in) or
-///   TeX Live's per-user cache (TEXMFVAR). Never the project, the home folder or startup items.
+/// - write: the output folder, a private temporary folder made for the run (never the user's
+///   shared one), and the compiler's cache (built-in) or a TeX Live cache folder Bivio owns
+///   (TEXMFVAR). Never the project, the home folder, TeX Live's own per-user folders (which
+///   every later TeX Live run searches first) or startup items.
 /// - run: only the compiler and, for TeX Live, its own programs, sh and perl (latexmk).
 /// - network: none, except a built-in build after a click on Install (Tectonic downloads).
 /// - no Launch Services, Apple Events or other system services beyond the base system profile
@@ -38,9 +40,21 @@ struct Sandbox {
     /// through env, and runs the engine through sh.
     var allowScriptInterpreters = false
     var network = false
+    /// A private temporary folder for this run (the caller points TMPDIR at it). The user's
+    /// shared temporary folder (NSTemporaryDirectory(), /var/folders/…/T) holds other apps' working
+    /// files, so a run never gets it: with no folder here, it has no temporary folder at all.
+    var temporary: URL?
 
     /// The real path, as the sandbox sees it (/var → /private/var, symbolic links resolved).
-    static func real(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+    /// Foundation's resolvingSymlinksInPath spells /private/var, /private/tmp and /private/etc as
+    /// /var, /tmp and /etc. The sandbox matches only the /private spelling, so a rule written the
+    /// short way never applies, and folder checks written the long way (agentForbiddenProjectRoot)
+    /// would miss. Those three are put back under /private.
+    static func real(_ url: URL) -> String {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        for short in ["/var", "/tmp", "/etc"] where path == short || path.hasPrefix(short + "/") { return "/private" + path }
+        return path
+    }
 
     /// The user's own folders a TeX installation reads: fonts, personal TeX trees and settings.
     static var userTeXFolders: [URL] {
@@ -61,7 +75,6 @@ struct Sandbox {
                 return make("(param \"P\(parameters.count - 1)\")")
             }.joined(separator: " ")
         }
-        let tmp = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         var lines = [
             "(version 1)",
             "(deny default)",
@@ -73,8 +86,8 @@ struct Sandbox {
             "(allow file-read* (subpath \"/usr\") (subpath \"/bin\") (subpath \"/Library/Fonts\") (subpath \"/private/etc\"))",
             // CoreText (XeTeX font lookup) asks the font server.
             "(allow mach-lookup (global-name \"com.apple.fonts\") (global-name \"com.apple.FontObjectsServer\"))",
-            "(allow file-read* file-write* \(params([tmp]) { "(subpath \($0))" }))",
         ]
+        if let temporary { lines.append("(allow file-read* file-write* \(params([temporary]) { "(subpath \($0))" }))") }
         if !readable.isEmpty { lines.append("(allow file-read* \(params(readable) { "(subpath \($0))" }))") }
         if !writable.isEmpty { lines.append("(allow file-read* file-write* \(params(writable) { "(subpath \($0))" }))") }
         if !executables.isEmpty {

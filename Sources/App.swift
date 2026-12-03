@@ -151,7 +151,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     /// Packages installed from CTAN, flat in one folder every engine searches.
     var packageFolder: URL { support.appendingPathComponent("Packages") }
     func makeCompiler() {
-        compiler = Compiler(binary:Bundle.main.resourceURL!.appendingPathComponent("tectonic"),cache:support.appendingPathComponent("TeXCache"),packageFolder:packageFolder,texLive:texLive)
+        compiler = Compiler(binary:Bundle.main.resourceURL!.appendingPathComponent("tectonic"),cache:support.appendingPathComponent("TeXCache"),packageFolder:packageFolder,texLive:texLive,texLiveData:support.appendingPathComponent("TeXLive"))
     }
 
     func migrateFromLaTeXWorkbench() {

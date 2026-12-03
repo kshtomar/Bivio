@@ -101,7 +101,7 @@ func makeFakeTeXLive(in folder: URL, pdf: URL, withLatexmk: Bool = true) throws 
     #!/bin/sh
     out="."; src=""
     for a in "$@"; do case "$a" in -outdir=*) out="${a#-outdir=}";; -output-directory=*) out="${a#-output-directory=}";; *.tex) src="$a";; esac; done
-    { echo "$(basename "$0")"; for a in "$@"; do echo "$a"; done; echo "TEXINPUTS=$TEXINPUTS"; } > "$out/call.txt"
+    { echo "$(basename "$0")"; for a in "$@"; do echo "$a"; done; echo "TEXINPUTS=$TEXINPUTS"; echo "TEXMFVAR=${TEXMFVAR:-}"; echo "TEXMFCACHE=${TEXMFCACHE:-}"; echo "TMPDIR=${TMPDIR:-}"; } > "$out/call.txt"
     echo "$(basename "$0") $src" >> "$out/calls.txt"
     if grep -q FAIL "$src"; then echo "./$src:3: Undefined control sequence."; exit 12; fi
     cp '\(sample.path)' "$out/${src%.tex}.pdf"
