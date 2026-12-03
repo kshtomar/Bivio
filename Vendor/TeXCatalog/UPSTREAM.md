@@ -7,7 +7,7 @@
 - Kept: 3,950 entries of category Package that install at least one `.sty` or `.cls` file, leaving out pre-release (`-dev`) copies of the LaTeX core and dated rollback files such as `array-2016-10-06.sty`. 2,905 of them are offered by the compiler's current package bundle (Tectonic `default_bundle_v33`); the rest (that bundle is TeX Live 2022) are installed from CTAN's TeX Live archive when the user clicks Install.
 - Summaries and descriptions come from the TeX Catalogue via TeX Live. Check its terms before distributing the app publicly.
 
-- Each entry also carries `h`, the SHA-512 of the package's archive in `tlnet/archive`, and `z`, its size in bytes (the tlpdb's `containerchecksum` and `containersize`). Workbench refuses any CTAN download that doesn't match them (see `SECURITY.md`). The script refuses a tlpdb entry without them.
+- Each entry also carries `h`, the SHA-512 of the package's archive in `tlnet/archive`, and `z`, its size in bytes (the tlpdb's `containerchecksum` and `containersize`). Bivio refuses any CTAN download that doesn't match them (see `SECURITY.md`). The script refuses a tlpdb entry without them.
 
 To refresh, run:
 
@@ -25,6 +25,6 @@ It needs GnuPG (`brew install gnupg`) and uses its own temporary keyring. It ref
 
 All three files come from one mirror, over HTTPS. The script records where the catalog came from, and when TeX Live signed it, in `SOURCE.json`. Then rebuild (`scripts/build.sh`), run `scripts/test-changed.sh --only package-catalog,package-installer`, and review the diff like code.
 
-Because downloads must match the catalog's checksums, a package updated on CTAN after the catalog was made is refused until the catalog is refreshed. Refresh it with each Workbench release.
+Because downloads must match the catalog's checksums, a package updated on CTAN after the catalog was made is refused until the catalog is refreshed. Refresh it with each Bivio release.
 
 The current catalog was checked with this script on 2026-12-02. Its database carries a good signature by TeX Live's key, made 2026-12-02 00:49 UTC, and the regenerated catalog was byte-identical to the one already here. See `SOURCE.json`.
