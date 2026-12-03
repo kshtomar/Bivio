@@ -199,7 +199,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         addMenu(file,"Reveal Project in Finder",#selector(revealProject),"")
         addMenu(file,"Reveal Exported PDF in Finder",#selector(revealExport),"")
         file.addItem(.separator()); addMenu(file,"Open Welcome Project",#selector(welcomeExample),"")
-        addMenu(file,"Open Assignment 4 Test Copy",#selector(assignmentExample),"")
+        addMenu(file,"Open Sample Report",#selector(sampleReportExample),"")
         let edit = NSMenu(title:"Edit"); let ei=NSMenuItem(); ei.title="Edit"; ei.submenu=edit; menu.addItem(ei)
         for (title,action,key) in [("Undo",Selector(("undo:")),"z"),("Redo",Selector(("redo:")),"Z"),
             ("Cut",#selector(NSText.cut(_:)),"x"),("Copy",#selector(NSText.copy(_:)),"c"),
@@ -828,8 +828,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         } catch {alert("Could not open example",error.localizedDescription)}
     }
     @objc func welcomeExample(){openExample("Welcome")}
-    @objc func assignmentExample(){openExample("Assignment 4")}
-    @objc func showHelp(){alert("LaTeX Workbench Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Assignment 4 Test Copy opens an independent copy of your report. Originals stay untouched. A previous file version is kept in .workbench/backups inside each project.")}
+    @objc func sampleReportExample(){openExample("Sample Report")}
+    @objc func showHelp(){alert("LaTeX Workbench Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .workbench/backups inside each project.")}
     @objc func about(){
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
         alert("LaTeX Workbench", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")

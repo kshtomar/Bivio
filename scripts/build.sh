@@ -26,7 +26,7 @@ else
 fi
 [ -x "$TECTONIC_BIN" ] || { echo "No executable Tectonic at $TECTONIC_BIN." >&2; exit 1; }
 if [ ! -d MCP/node_modules/@modelcontextprotocol/sdk ]; then echo "Run npm --prefix MCP ci before building." >&2; exit 1; fi
-mkdir -p "$APP/Contents/MacOS" "$RES/Examples/Welcome" "$RES/Examples/Assignment 4"
+mkdir -p "$APP/Contents/MacOS" "$RES/Examples/Welcome" "$RES/Examples/Sample Report"
 export CLANG_MODULE_CACHE_PATH="$PWD/build/clang-cache-v3"
 swiftc -swift-version 5 -O -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift -o "$APP/Contents/MacOS/LaTeXWorkbench"
 clang -O2 -mmacosx-version-min=14.0 -DSYNCTEX_STANDALONE -I Vendor/SyncTeX Vendor/SyncTeX/synctex_main.c Vendor/SyncTeX/synctex_parser.c Vendor/SyncTeX/synctex_parser_utils.c -lz -o "$RES/synctex"
@@ -47,19 +47,19 @@ if [ ! -d "$RES/TeXCache" ]; then
     if [ "${WORKBENCH_FRESH_CACHE:-0}" = 1 ] || [ ! -d "$SEED" ]; then
         # Build the cache from scratch with the pinned Tectonic (CI, releases, clean Macs): the
         # packages the bundled examples and tests need, from Tectonic's own bundle.
-        SEED="$PWD/build/texcache-seed"
-        rm -rf "$SEED" "$PWD/build/warmup"; mkdir -p "$SEED" "$PWD/build/warmup"
-        for doc in tests/cache-warmup/main.tex Examples/Welcome/main.tex "Examples/Assignment 4/assignment4_template.tex"; do
-            (cd "$(dirname "$doc")" && TECTONIC_CACHE_DIR="$SEED" "$TECTONIC_BIN" --outdir "$PWD/build/warmup" "$(basename "$doc")" >/dev/null) \
+        SEED="$PWD/build/texcache-seed"; WARMUP="$PWD/build/warmup"
+        rm -rf "$SEED" "$WARMUP"; mkdir -p "$SEED" "$WARMUP"
+        for doc in tests/cache-warmup/main.tex Examples/Welcome/main.tex "Examples/Sample Report/report.tex"; do
+            (cd "$(dirname "$doc")" && TECTONIC_CACHE_DIR="$SEED" "$TECTONIC_BIN" --outdir "$WARMUP" "$(basename "$doc")" >/dev/null) \
                 || { echo "Could not build Tectonic's cache from $doc." >&2; exit 1; }
         done
     fi
     [ -d "$SEED" ] || { echo "Set TECTONIC_CACHE_SEED to a populated Tectonic cache." >&2; exit 1; }
     cp -R "$SEED" "$RES/TeXCache"
 fi
-cp -R "Examples/Assignment 4/." "$RES/Examples/Assignment 4/"
+cp -R "Examples/Sample Report/." "$RES/Examples/Sample Report/"
 # Avoid carrying stale compilation artifacts into the bundled example.
-rm -f "$RES/Examples/Assignment 4/assignment4_template.log"
+rm -f "$RES/Examples/Sample Report/report.log" "$RES/Examples/Sample Report/report.pdf"
 cp "Examples/Welcome/main.tex" "$RES/Examples/Welcome/main.tex"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

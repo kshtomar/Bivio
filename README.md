@@ -6,7 +6,7 @@ A free native macOS test app: local source editor, bundled Tectonic compiler, an
 
 Open `~/Applications/LaTeX Workbench.app` in Finder, or search for LaTeX Workbench with Spotlight.
 
-- **File → Open Assignment 4 Test Copy** opens an independent editable copy of the assignment report. The original assignment files are unchanged.
+- **File → Open Sample Report** opens an editable copy of a short example report (equations, a table, code listings and figures). The bundled original is unchanged.
 - **File → Open Project or TeX File… (⌘O)** accepts either a project folder or the main `.tex` file.
 - **File → New Project… (⌘N)** creates a project containing `main.tex`.
 - Select a source file in the left sidebar; use the outline to jump to a section.
@@ -16,7 +16,7 @@ Open `~/Applications/LaTeX Workbench.app` in Finder, or search for LaTeX Workben
 
 Edits save after 0.8 seconds without typing. With **Auto** checked, saving triggers compilation and updates the PDF. Files changed by another editor or by an assistant are also detected and rebuilt. **⌘Enter** compiles manually; **⌘S** saves. **⌘F** opens native search. The **Insert** menu provides common LaTeX structures.
 
-Compiling only ever uses packages that are already installed; nothing is downloaded on its own. When a build needs packages that aren't installed, a bar above the PDF lists all of them (the app reads every `\documentclass`, `\usepackage` and `\RequirePackage` in the project, so you see the whole list at once) and flags names the compiler doesn't offer, which are usually misspellings. Click **Install** to download them and recompile. The included welcome project and assignment compile from the packages that ship with the app. There is no Offline switch any more: builds never go online, and installing only happens when you click Install. No source-upload service is used; compilation runs locally.
+Compiling only ever uses packages that are already installed; nothing is downloaded on its own. When a build needs packages that aren't installed, a bar above the PDF lists all of them (the app reads every `\documentclass`, `\usepackage` and `\RequirePackage` in the project, so you see the whole list at once) and flags names the compiler doesn't offer, which are usually misspellings. Click **Install** to download them and recompile. The included welcome project and sample report compile from the packages that ship with the app. There is no Offline switch any more: builds never go online, and installing only happens when you click Install. No source-upload service is used; compilation runs locally.
 
 **Packages** (the box icon on the left) lists every LaTeX package in TeX Live. Install fetches one together with the packages it needs. Packages the built-in compiler's package set has come from there; the others (about a thousand, mostly newer ones) come from CTAN's TeX Live archive into `~/Library/Application Support/LaTeX Workbench/Packages`. Dependencies are the ones TeX Live lists plus any the package turns out to load, found by loading it in a test document. If a package still won't load, Install takes it out again and says why, for example that it needs a newer LaTeX than the built-in compiler has.
 
@@ -61,15 +61,7 @@ Tests live in `tests/`, one suite per area, each covering specific source files.
 
 The interface follows familiar LaTeX-editor conventions: project files, source/PDF split, manual/automatic compile, and diagnostic output. No Overleaf or Texifier proprietary code or assets were copied. Overleaf's public compilation guide informed the interaction model: https://docs.overleaf.com/getting-started/recompiling-your-project
 
-Tectonic is a separate bundled open-source compiler: https://tectonic-typesetting.github.io/ (MIT licensed). The starter cache contains TeX Live resources under their respective licenses. These resources are included here for this user's local test environment, not as a public redistribution package. SyncTeX by Jérôme Laurens is bundled as a standalone helper linked to system zlib. Its official source and pinned revision are recorded in `Vendor/SyncTeX/UPSTREAM.md`; its MIT license is included in the app. macOS supplies AppKit and PDFKit.
-
-## Current folders
-
-- App source and tests: `/Users/kshitij.tomar/Projects/LaTeX Workbench`
-- Installed app: `/Users/kshitij.tomar/Applications/LaTeX Workbench.app`
-- Assignment 4 report: `/Users/kshitij.tomar/Documents/LaTeX Projects/Programming Assignment 4`
-
-The assignment handout remains in Downloads. The report, MATLAB files, figure/log folders, and ZIP were moved out of halo 2 without changing their content.
+Tectonic is a separate bundled open-source compiler: https://tectonic-typesetting.github.io/ (MIT licensed). The starter cache contains TeX Live resources under their respective licenses. Check their licenses before redistributing the app. SyncTeX by Jérôme Laurens is bundled as a standalone helper linked to system zlib. Its official source and pinned revision are recorded in `Vendor/SyncTeX/UPSTREAM.md`; its MIT license is included in the app. macOS supplies AppKit and PDFKit.
 
 ## Browsing packages
 

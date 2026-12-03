@@ -2,7 +2,7 @@ import AppKit
 import PDFKit
 
 /// Covers Sources/Compiler.swift: building, error parsing, timeouts, Stop, figures, the bundled
-/// Assignment 4 example, the package folder, and the TeX Live engines (with a stand-in TeX Live).
+/// Sample Report example, the package folder, and the TeX Live engines (with a stand-in TeX Live).
 /// Uses installed packages only (no network).
 func runCompilerTests(_ t: TestReport) throws {
     let fm=FileManager.default
@@ -51,15 +51,15 @@ func runCompilerTests(_ t: TestReport) throws {
     try require(!stopped.success && stopped.cancelled && stopped.seconds < 10 && stopped.log.contains("stopped by request"),"Stop during a running build was ignored")
     engine.prepareForBuild()
     t.pass("stop during a running compilation ends it and is reported as cancelled")
-    let assignment=Bundle.main.resourceURL!.appendingPathComponent("Examples/Assignment 4")
-    let copy=root.appendingPathComponent("Assignment 4")
-    try fm.copyItem(at:assignment,to:copy)
-    let original=try Data(contentsOf:copy.appendingPathComponent("assignment4_template.tex"))
-    let report=engine.build(main:copy.appendingPathComponent("assignment4_template.tex"),output:root.appendingPathComponent("assignment-build"))
-    try require(report.success,"Assignment offline compile failed: \(report.log)")
-    try require((PDFDocument(url:report.pdf!)?.pageCount ?? 0)>=7,"Assignment PDF incomplete")
-    try require(try Data(contentsOf:copy.appendingPathComponent("assignment4_template.tex")) == original,"Compiler changed assignment source")
-    t.pass("complete assignment and code listings compile offline; source unchanged")
+    let sample=Bundle.main.resourceURL!.appendingPathComponent("Examples/Sample Report")
+    let copy=root.appendingPathComponent("Sample Report")
+    try fm.copyItem(at:sample,to:copy)
+    let original=try Data(contentsOf:copy.appendingPathComponent("report.tex"))
+    let report=engine.build(main:copy.appendingPathComponent("report.tex"),output:root.appendingPathComponent("sample-build"))
+    try require(report.success,"Sample report offline compile failed: \(report.log)")
+    try require((PDFDocument(url:report.pdf!)?.pageCount ?? 0)>=4,"Sample report PDF incomplete: \(PDFDocument(url:report.pdf!)?.pageCount ?? 0) pages")
+    try require(try Data(contentsOf:copy.appendingPathComponent("report.tex")) == original,"Compiler changed the sample report's source")
+    t.pass("sample report with code listings compiles offline; source unchanged")
     try runFigureTests(t,engine:engine)
     try runPackageFolderTests(t,good:good.pdf!)
     try runTeXLiveEngineTests(t,pdf:good.pdf!)
