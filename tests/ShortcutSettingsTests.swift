@@ -3,6 +3,23 @@ import AppKit
 func shortcutEvent(_ key:String,_ flags:NSEvent.ModifierFlags = .command,_ code:UInt16 = 11)->NSEvent {
     NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:0,context:nil,characters:key,charactersIgnoringModifiers:key,isARepeat:false,keyCode:code)!
 }
+/// The menu item a key combination triggers, searched through every submenu of `menu`.
+func shortcutMenuItem(_ menu:NSMenu,_ key:String,_ flags:NSEvent.ModifierFlags)->NSMenuItem? {
+    for item in menu.items {
+        if let sub=item.submenu,let found=shortcutMenuItem(sub,key,flags) {return found}
+        if item.keyEquivalent == key && item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == flags {return item}
+    }
+    return nil
+}
+
+/// Brings the editor window to the front with the editor focused, as a person using Bivio has
+/// it. False when macOS won't make the window key: another app holds focus or the screen is locked.
+func focusEditorWindow(_ app:AppController)->Bool {
+    NSApp.activate(ignoringOtherApps:true)
+    app.window.makeKeyAndOrderFront(nil);app.window.makeFirstResponder(app.editor)
+    return waitUntil(3,{app.window.isKeyWindow})
+}
+
 func runShortcutSettingsTests(_ app:AppController,_ t:TestReport) {
     guard waitUntil(60,{!app.isBuilding}) else {t.fail("Initial project loads");t.finish()}
     app.auto.state = .off
@@ -20,24 +37,35 @@ func runShortcutSettingsTests(_ app:AppController,_ t:TestReport) {
     t.check(app.shortcutBinding("bold") == KeyBinding("k",[.command,.shift]) && !recorder.recording,"Recorded shortcuts persist and finish recording")
     panel.close();app.showSettings()
     t.check(app.shortcutBinding("bold") == KeyBinding("k",[.command,.shift]),"Reopening Settings retains custom bindings")
-    controller.reset();panel.close();app.showEditorTab();app.window.makeKeyAndOrderFront(nil);app.window.makeFirstResponder(app.editor)
+    controller.reset();panel.close();app.showEditorTab()
+    // Formatting shortcuts act only while the editor window has keyboard focus (so they never edit
+    // the source while Settings is in front). With focus, press them through the live menu. Without
+    // it (another app in front, screen locked), check that each key resolves to the right command
+    // in the live menu and run that command, and say the key press itself wasn't exercised.
+    let focused=focusEditorWindow(app)
+    if !focused {t.note("The editor window couldn't get keyboard focus (another app in front or the screen locked): formatting keys were resolved through the live menu and their commands run, but not pressed")}
+    func press(_ key:String,_ flags:NSEvent.ModifierFlags = .command,_ code:UInt16 = 11)->Bool {
+        if focused {return NSApp.mainMenu!.performKeyEquivalent(with:shortcutEvent(key,flags,code))}
+        guard let item=shortcutMenuItem(NSApp.mainMenu!,key,flags),item.action == #selector(AppController.insertLatexCommand(_:)),let id=item.representedObject as? String else{return false}
+        app.performLatexCommand(id);return true
+    }
     let initial="Hello world\nSecond line\nThird line\n"
     app.editor.insertText(initial,replacementRange:NSRange(location:0,length:(app.editor.string as NSString).length))
     app.editor.setSelectedRange(NSRange(location:0,length:5));app.editor.undoManager?.removeAllActions();app.editor.undoManager?.beginUndoGrouping()
-    let bold = NSApp.mainMenu!.performKeyEquivalent(with:shortcutEvent("b"))
+    let bold = press("b")
     app.editor.undoManager?.endUndoGrouping()
     t.check(bold && app.editor.string.hasPrefix("\\textbf{Hello}") && app.editor.selectedRange() == NSRange(location:8,length:5),"Command-B dispatches through the live menu and wraps the selection")
     app.editor.undoManager?.undo()
     t.check(app.editor.string == initial,"Formatting is undoable in one step")
     app.editor.setSelectedRange(NSRange(location:0,length:5))
-    _ = NSApp.mainMenu!.performKeyEquivalent(with:shortcutEvent("i",.command,34))
-    t.check(app.editor.string.hasPrefix("\\textit{Hello}"),"Command-I inserts italic LaTeX")
-    _ = NSApp.mainMenu!.performKeyEquivalent(with:shortcutEvent("i",.command,34))
+    let italic = press("i",.command,34)
+    t.check(italic && app.editor.string.hasPrefix("\\textit{Hello}"),"Command-I inserts italic LaTeX")
+    _ = press("i",.command,34)
     t.check(app.editor.string == initial,"Repeating italic on the selected body removes its wrapper")
     app.editor.setSelectedRange(NSRange(location:0,length:24))
-    _ = NSApp.mainMenu!.performKeyEquivalent(with:shortcutEvent("/",.command,44))
-    t.check(app.editor.string == "% Hello world\n% Second line\nThird line\n","Command-/ comments exactly the selected source lines")
-    _ = NSApp.mainMenu!.performKeyEquivalent(with:shortcutEvent("/",.command,44))
+    let comment = press("/",.command,44)
+    t.check(comment && app.editor.string == "% Hello world\n% Second line\nThird line\n","Command-/ comments exactly the selected source lines")
+    _ = press("/",.command,44)
     t.check(app.editor.string == initial,"Commenting twice restores the original lines")
     app.editor.setSelectedRange(NSRange(location:0,length:5));app.performLatexCommand("fraction")
     t.check(app.editor.string.hasPrefix("\\frac{Hello}{denominator}"),"Extra snippets insert commands around selected text")
