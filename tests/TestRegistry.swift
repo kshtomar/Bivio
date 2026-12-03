@@ -27,6 +27,7 @@ struct TestSuite {
 let sharedTestFiles = ["Sources/main.swift", "tests/TestKit.swift", "tests/TestRegistry.swift", "scripts/build.sh", "scripts/test-changed.sh"]
 
 let testSuites: [TestSuite] = [
+    TestSuite(name:"project-sidebar",file:"tests/ProjectSidebarTests.swift",covers:["Sources/ProjectSidebar.swift","Sources/App.swift","Sources/FileActions.swift"],kind:.window(runProjectSidebarTests)),
     TestSuite(name:"project-storage",file:"tests/ProjectStorageTests.swift",covers:["Sources/ProjectStorage.swift"],kind:.headless(runProjectStorageTests)),
     TestSuite(name:"shortcuts",file:"tests/ShortcutSettingsTests.swift",covers:["Sources/Shortcuts.swift","Sources/App.swift","Sources/CompilerMenu.swift"],kind:.window(runShortcutSettingsTests)),
     TestSuite(name:"package-reading",file:"tests/ShortcutSettingsTests.swift",covers:["Sources/EditorSettings.swift","Sources/PackageBrowser.swift","Sources/PackageDescription.swift"],kind:.window(runPackageReadingTests)),
@@ -46,7 +47,7 @@ let testSuites: [TestSuite] = [
     TestSuite(name: "synctex-ui", file: "tests/SyncTeXUITests.swift",
               covers: ["Sources/SyncTeX.swift", "Sources/Editor.swift", "Vendor/SyncTeX/"], kind: .window(runSyncTeXUITests)),
     TestSuite(name: "file-actions", file: "tests/FileActionTests.swift",
-              covers: ["Sources/FileActions.swift"], kind: .window(runFileActionTests)),
+              covers: ["Sources/FileActions.swift","Sources/ProjectSidebar.swift"], kind: .window(runFileActionTests)),
     TestSuite(name: "editor-ui", file: "tests/EditorUITests.swift",
               covers: ["Sources/App.swift", "Sources/Editor.swift", "Examples/Welcome/"], kind: .window(runEditorUITests)),
     TestSuite(name: "window-layout", file: "tests/WindowLayoutTests.swift",

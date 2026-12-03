@@ -126,10 +126,16 @@ extension AppController:NSMenuItemValidation {
     func refreshShortcutMenus() {
         func visit(_ menu:NSMenu) {for item in menu.items {if let sub=item.submenu {visit(sub)};if let id=item.representedObject as? String,LatexShortcut.all.contains(where:{$0.id == id}) {let binding=shortcutBinding(id);item.keyEquivalent=binding.key;item.keyEquivalentModifierMask=binding.flags}}}
         if let menu=NSApp.mainMenu {visit(menu)}
-        buildButton?.keyEquivalent="" // One menu action owns the shortcut, including custom assignments.
     }
     var canInsertLatexCommand:Bool {window?.isKeyWindow == true && current?.pathExtension.lowercased() == "tex" && !packagesShown && !symbolsShown && window.firstResponder === editor}
-    func validateMenuItem(_ item:NSMenuItem)->Bool {item.action == #selector(insertLatexCommand(_:)) ? canInsertLatexCommand : true}
+    func validateMenuItem(_ item:NSMenuItem)->Bool {
+        if item.action == #selector(insertLatexCommand(_:)) {return canInsertLatexCommand}
+        if item.action == #selector(exportPDF) {return main != nil}
+        if item.action == #selector(zoomIn) {return pdf.document != nil && pdf.scaleFactor < pdf.maxScaleFactor}
+        if item.action == #selector(zoomOut) {return pdf.document != nil && pdf.scaleFactor > pdf.minScaleFactor}
+        if item.action == #selector(fitPDF) {return pdf.document != nil}
+        return true
+    }
     @objc func insertLatexCommand(_ item:NSMenuItem) {guard canInsertLatexCommand,let id=item.representedObject as? String else{return};performLatexCommand(id)}
     func performLatexCommand(_ id:String) {
         guard current?.pathExtension.lowercased() == "tex" else{return}

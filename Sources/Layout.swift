@@ -64,3 +64,8 @@ final class ActivityTab: NSView {
     override func accessibilityPerformPress() -> Bool { action(); return true }
     func performClick(_ sender: Any?) { action() }
 }
+
+/// A read-only preview overlay: pointer events continue to reach PDFKit beneath it.
+final class PageIndicatorView:NSVisualEffectView {
+    override func hitTest(_ point:NSPoint)->NSView? {nil}
+}

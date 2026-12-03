@@ -1,5 +1,19 @@
 # Bivio validation
 
+## Preview menus and page badge (0.4.3)
+
+Localized validation passed `shortcuts` (16), `file-actions` (8), `editor-ui` (11), `window-layout` (99), and `agent-bridge` (35): 169 checks, zero failures. Results are under `tests/artifacts/runs/20261202-221856/`. Superseded footer/button checks were replaced with menu dispatch, zoom/fit, build-log visibility, optional page-badge placement and PDF-integrity checks.
+
+Bivio 0.4.3 and local plugin 0.2.3 were installed. The installed plugin smoke check passed with 34 tools, matching canonical skill instructions and a working fallback client. The current project and source hash were preserved; its PDF is current and the page badge is disabled. The first background relaunch exceeded the bridge startup wait; a subsequent check passed after the app finished launching.
+
+## Sidebar and menu update (0.4.2)
+
+Localized validation on December 2, 2026 passed all seven affected suites: `project-sidebar` (20 checks), `shortcuts` (16), `synctex-ui` (3), `file-actions` (8), `editor-ui` (11), `window-layout` (88), and `agent-bridge` (34): 180 checks, zero failures. Results are under `tests/artifacts/runs/20261202-221008/`. The full suite was stopped in favor of these targeted checks.
+
+The new sidebar checks exercise menu-driven inline file/folder creation, duplicate-name feedback, Escape cancellation, folder expansion, project-boundary validation, Outline collapse, Auto Compile menu state, and the right-aligned main-document star. Native screenshots and the installed app were inspected. Bivio 0.4.2 was installed and signature-verified; its existing project, source hash, and current successful PDF were preserved. The installed plugin smoke check also passed.
+
+## Previous full-suite baseline (0.4.1)
+
 Full suite rerun on December 2, 2026, after merging the legacy histories and consolidating the plugin skill, with MacTeX (TeX Live 2026) installed.
 All 20 suites passed, with 308 checks and no failures. Results are under `tests/artifacts/runs/20261202-215115/`.
 The rebuilt and installed app versions are 0.4.1; this run rebuilt the app without replacing the installed copy.

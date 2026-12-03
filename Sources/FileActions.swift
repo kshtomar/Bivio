@@ -7,6 +7,11 @@ func isProjectPreviewFile(_ url:URL)->Bool {url.pathExtension.lowercased() == "p
 
 final class ProjectFileTable:NSTableView {
     var contextMenuForRow:((Int)->NSMenu?)?
+    var navigateFolder:((Bool)->Void)?
+    override func keyDown(with event:NSEvent) {
+        if event.keyCode == 123 || event.keyCode == 124 {navigateFolder?(event.keyCode == 124);return}
+        super.keyDown(with:event)
+    }
     override func menu(for event:NSEvent)->NSMenu? {
         let row=self.row(at:convert(event.locationInWindow,from:nil))
         guard row>=0 else{return nil}
@@ -28,13 +33,19 @@ enum ProjectFileError:LocalizedError {
 
 extension AppController {
     func fileContextMenu(for row:Int)->NSMenu? {
-        guard files.indices.contains(row) else{return nil}
-        let file=files[row],menu=NSMenu()
+        guard sidebarRows.indices.contains(row),!sidebarRows[row].pending else{return nil}
+        let entry=sidebarRows[row],file=entry.url,menu=NSMenu()
         func item(_ title:String,_ action:Selector,enabled:Bool=true) {
             let entry=NSMenuItem(title:title,action:action,keyEquivalent:"")
             entry.target=self;entry.representedObject=file;entry.isEnabled=enabled;menu.addItem(entry)
         }
         menu.autoenablesItems=false
+        if entry.directory {
+            item("Reveal in Finder",#selector(contextReveal(_:)))
+            item("Copy Path",#selector(contextCopyPath(_:)))
+            item("Copy Relative Path",#selector(contextCopyRelativePath(_:)))
+            return menu
+        }
         item("Open",#selector(contextOpen(_:)))
         item("Open With Default App",#selector(contextOpenExternal(_:)))
         menu.addItem(.separator())
@@ -65,7 +76,7 @@ extension AppController {
     @objc func contextSetMain(_ sender:NSMenuItem) {
         guard !isBuilding,let file=contextFile(sender),saveCurrent() else{return}
         main=file;revision += 1;storeManifest();refreshFiles()
-        exportButton.toolTip="Save \(file.deletingPathExtension().lastPathComponent).pdf beside \(file.lastPathComponent)"
+        exportMenuItem.toolTip="Save \(file.deletingPathExtension().lastPathComponent).pdf beside \(file.lastPathComponent)"
         requestBuild()
     }
     @objc func contextRename(_ sender:NSMenuItem) {
@@ -93,7 +104,7 @@ extension AppController {
         try fm.moveItem(at:file,to:target)
         let wasMain=main?.path == file.path
         if current?.path == file.path {current=target;fileTitle.stringValue=relative(target)}
-        if wasMain {main=target;storeManifest();exportButton.toolTip="Save \(target.deletingPathExtension().lastPathComponent).pdf beside \(target.lastPathComponent)"}
+        if wasMain {main=target;storeManifest();exportMenuItem.toolTip="Save \(target.deletingPathExtension().lastPathComponent).pdf beside \(target.lastPathComponent)"}
         if exportedPDF?.path == file.path {exportedPDF=target}
         if ext.lowercased() != "pdf" {
             revision += 1;lastCompiledRevision = -1;pendingForward=nil;syncRequest=UUID()
@@ -142,7 +153,7 @@ extension AppController {
         if wasMain {
             main=files.first{$0.pathExtension.lowercased() == "tex"}
             storeManifest()
-            if let main {exportButton.toolTip="Save \(main.deletingPathExtension().lastPathComponent).pdf beside \(main.lastPathComponent)"}
+            if let main {exportMenuItem.toolTip="Save \(main.deletingPathExtension().lastPathComponent).pdf beside \(main.lastPathComponent)"}
         }
         if wasCurrent {
             current=nil;fileTitle.stringValue="No source file";setEditor("")

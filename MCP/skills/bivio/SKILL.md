@@ -33,6 +33,12 @@ Use the `bivio` MCP tools for app operations. They act on the running editor, in
 - `insert_symbol` uses a returned `symbol_id`, the live source hash and an explicit UTF-16 selection. `automatic` shares the native context handling; `command_only` and `inline_math` are explicit alternatives. Required packages are never silently inserted or installed. Review the returned imports separately.
 - `activate_view` switches Editor, Packages, Symbols or Settings; Settings panes are `compilation`, `editor`, `shortcuts`. `get_state` reports the current activity view and Settings visibility/pane. Images and PDFs opened with `open_file` appear in the app's preview pane.
 
+## Preview and sidebar controls
+
+Compilation is in the macOS Build menu; export is File → Export PDF. View contains zoom, fit, Build Log and Show Page Number. The page badge is off by default, floats inside the preview when enabled, and never modifies exported PDFs. Use `set_options` with `pdf_zoom: "fit"` or a numeric scale from 0.25 to 4, and `build_log` for panel visibility. `get_state` reports `pdf_zoom`, `pdf_fit`, `build_log_visible` and `show_page_number`. Set the saved `show_page_number` preference through the hash-guarded `set_settings` patch.
+
+File → New File/New Folder uses inline naming in the selected sidebar folder; Return creates and Escape cancels. Outline is collapsible. The main document has a right-aligned star; use `set_main_document` to change it. Folder UI rows are separate from `list_files`, which continues to return project files. Folder creation and Outline disclosure remain UI operations.
+
 ## If the MCP tools are not loaded in this chat
 
 Use [scripts/bivio.sh](scripts/bivio.sh), a deterministic MCP client for the installed app. Run it with `get_state` first. For other tools, supply the JSON arguments on stdin, preferably from a temporary file to preserve source text and quoting:

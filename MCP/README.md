@@ -68,3 +68,9 @@ Symbol search returns catalog IDs, LaTeX commands, required imports and text/mat
 `activate_view` can open Editor, Packages, Symbols, or Settings (Compilation/Editor/Shortcuts pane). `get_state` reports `active_view`, `settings_visible`, `settings_pane` and `settings_sha256`. Activity view and Settings visibility are separate because Settings is a separate window. `open_file` shows image/PDF files in the native preview pane; `open_external` explicitly opens another app. These tools do not return screenshot/image bytes; use native visual inspection for layout.
 
 See [../BUILDING.md](../BUILDING.md) for updating the app, generated MCP bundles and installed plugin together. The official-SDK integration suite discovers all 34 advertised tools and exercises these feature workflows alongside source, compile/export, file and SyncTeX regressions.
+
+## Preview controls
+
+The app uses File → Export PDF and a View menu for Zoom In, Zoom Out, Fit PDF to Window, Build Log and Show Page Number. The old preview footer controls are removed. The optional page badge defaults to off and never changes PDF contents.
+
+`get_state` reports `pdf_zoom` (scale), `pdf_fit`, `build_log_visible` and the saved `show_page_number` preference. `set_options` accepts `pdf_zoom: "fit"` or a numeric scale in 0.25–4 and `build_log: true/false`. `set_settings` accepts `show_page_number` under the usual settings hash guard. The tool count remains 34.

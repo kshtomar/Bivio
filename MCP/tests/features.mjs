@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
 export async function verifyRecentFeatures(tool,record){
+ const viewState=await tool('get_state');
+ let pageSettings=await tool('get_settings');
+ const pageEnabled=await tool('set_settings',{expected_settings_sha256:pageSettings.settings_sha256,settings:{show_page_number:true}});
+ assert.equal(pageEnabled.values.show_page_number,true);assert.equal((await tool('get_state')).show_page_number,true);
+ await tool('set_settings',{expected_settings_sha256:pageEnabled.settings_sha256,settings:{show_page_number:pageSettings.values.show_page_number}});
+ const zoomed=await tool('set_options',{pdf_zoom:1.5,build_log:true});assert.equal(zoomed.pdf_zoom,1.5);assert.equal(zoomed.pdf_fit,false);assert.equal(zoomed.build_log_visible,true);
+ const fitted=await tool('set_options',{pdf_zoom:'fit',build_log:false});assert.equal(fitted.pdf_fit,true);assert.equal(fitted.build_log_visible,false);
+ const restored=await tool('set_options',{pdf_zoom:viewState.pdf_fit ? 'fit' : viewState.pdf_zoom,build_log:viewState.build_log_visible});
+ assert.equal(restored.show_page_number,viewState.show_page_number);
+ record('preview MCP options control zoom and build log; the hash-guarded page badge preference restores without changing source');
  const before=await tool('get_settings');assert.ok(before.choices.fonts.includes('System Monospaced'));
  const changed=await tool('set_settings',{expected_settings_sha256:before.settings_sha256,settings:{font_size:21,color_scheme:'Solarized Dark',line_spacing:1.5,package_reading_size:22,default_engine:'builtin'}});
  assert.equal(changed.values.font_size,21);assert.equal(changed.values.package_reading_size,22);assert.equal(changed.values.project_engine,before.values.project_engine);

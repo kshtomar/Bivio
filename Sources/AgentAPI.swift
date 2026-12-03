@@ -22,6 +22,7 @@ extension AppController {
         value["pdf_current"]=lastCompiledRevision == revision && !dirty
         value["last_build"]=agentBuildResult()
         value["active_view"]=symbolsShown ? "symbols" : packagesShown ? "packages" : "editor"
+        value["show_page_number"]=prefs.bool(forKey:"showPageNumber");value["pdf_zoom"]=pdf.scaleFactor;value["pdf_fit"]=zoomFit;value["build_log_visible"]=logVisible
         value["settings_visible"]=settingsWindow?.isVisible == true
         value["settings_pane"]=settingsTabs.selectedTabViewItem?.identifier as? String ?? "compilation"
         value["settings_sha256"]=agentSettingsHash()
@@ -222,6 +223,13 @@ extension AppController {
                 let file=try agentProjectFile(try string("path"));guard file.pathExtension.lowercased() == "tex" else{throw AgentError("NOT_TEX","Main document must be a .tex file")}
                 try agentSafeSave();let sender=NSMenuItem();sender.representedObject=file;contextSetMain(sender);done(.success(agentState()))
             case "set_options":
+                var zoom:Double?
+                let fit=args["pdf_zoom"] as? String == "fit"
+                if let value=args["pdf_zoom"] {
+                    guard pdf.document != nil else{throw AgentError("NO_PDF","Open or compile a PDF before changing its zoom")}
+                    if !fit {guard let scale=value as? Double,scale.isFinite,(0.25...4).contains(scale) else{throw AgentError("INVALID_ARGUMENT","pdf_zoom must be fit or a scale from 0.25 to 4")};zoom=scale}
+                }
+                if args["build_log"] != nil && !(args["build_log"] is Bool) {throw AgentError("INVALID_ARGUMENT","build_log must be boolean")}
                 if args["auto"] != nil {try agentSafeSave()}
                 // "offline" is still accepted and ignored: builds never download, installs need the Install button.
                 if let value=args["auto"] as? Bool {try agentSafeSave();auto.state=value ? .on : .off;autoChanged()}
@@ -231,6 +239,8 @@ extension AppController {
                     try agentSafeSave()
                     guard setEngine(choice) else {throw AgentError("ENGINE_UNAVAILABLE","\(choice.title) needs TeX Live, which wasn't found on this Mac")}
                 }
+                if fit {fitPDF()} else if let zoom {zoomFit=false;pdf.autoScales=false;pdf.scaleFactor=zoom}
+                if let visible=args["build_log"] as? Bool {setLogVisible(visible)}
                 done(.success(agentState()))
             case "reveal_file":let file=try agentProjectFile(try string("path"));NSWorkspace.shared.activateFileViewerSelecting([file]);done(.success(["path":file.path]))
             case "open_external":let file=try agentProjectFile(try string("path"))
