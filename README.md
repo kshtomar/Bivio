@@ -120,3 +120,7 @@ To customize, click a shortcut and press a Command or Control combination. Escap
 Reference: https://docs.overleaf.com/navigating-in-the-editor/keyboard-shortcuts
 
 **Settings → Editor → Package reading size** separately controls package descriptions and their code/math examples (10–32 pt). It updates the current description immediately and stays saved across launches, independently of the source editor font size.
+
+## License
+
+Bivio is released under the MIT License; see `LICENSE`. It bundles Tectonic, TeX Live files, SyncTeX and Detexify's symbol data, each under its own license; see `THIRD-PARTY-NOTICES.md`.

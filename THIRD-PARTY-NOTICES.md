@@ -1,0 +1,16 @@
+# Third-party notices
+
+Bivio's own code is under the MIT License (see `LICENSE`). The repository and the app also contain, or download while building, the parts below. Each keeps its own license, and the app carries these license texts in `Contents/Resources/Licenses`.
+
+| Part | Where | License |
+|---|---|---|
+| **Tectonic 0.17.0**, the bundled TeX engine | Downloaded by `scripts/build.sh` from Tectonic's official release; shipped as `Contents/Resources/tectonic` | MIT (`Vendor/Tectonic/LICENSE`). Tectonic is derived from XeTeX and other TeX software and libraries under a wide range of open-source licenses; see https://github.com/tectonic-typesetting/tectonic. |
+| **TeX and LaTeX files in the package cache** | Built from Tectonic's package bundle (TeX Live) by `scripts/build.sh`; shipped in `Contents/Resources/TeXCache`. Packages a user installs come from CTAN's TeX Live archive. | Each file keeps its own license, mostly the LaTeX Project Public License (LPPL), with others such as the GPL and the SIL Open Font License. Each file's header and its package's documentation give its terms. |
+| **SyncTeX parser** | `Vendor/SyncTeX`; shipped as `Contents/Resources/synctex` | MIT, © Jérôme Laurens (`Vendor/SyncTeX/LICENSE`) |
+| **Symbol catalog and previews** | `Vendor/Symbols`, from Detexify by Daniel Kirsch | MIT (`Vendor/Symbols/MIT-LICENSE-catalog.txt`) |
+| **Handwriting recognizer reference** | Adapted in `Sources/SymbolLibrary.swift`, from detexify-hs-backend by Daniel Kirsch | MIT (`Vendor/Symbols/MIT-LICENSE-recognizer.txt`) |
+| **Handwriting database** | `Vendor/Symbols/source-snapshot.json.gz` and the derived `templates.bin`, from detexify-data | Open Database License 1.0, attributed to the Detexify contributors (`Vendor/Symbols/ODbL-1.0.txt`) |
+| **Package catalog** | `Vendor/TeXCatalog/catalog.json`, generated from TeX Live's `texlive.tlpdb` | Package names, files, versions, licenses and checksums come from TeX Live's package database. Summaries and descriptions come from the TeX Catalogue (Graham Williams and the CTAN team) through that database. Older editions of the Catalogue state that it is distributed under the LPPL; its current terms are being confirmed. |
+| **MCP server packages** | Listed in `MCP/package-lock.json`, installed by `npm ci` and bundled into `Contents/Resources/MCP` | Each package's own license: MIT, ISC, BSD-2-Clause or BSD-3-Clause |
+
+Tectonic's pinned version and checksum are in `scripts/build.sh`. The other parts' upstream sources, pinned versions and regeneration steps are in each `Vendor/*/UPSTREAM.md`.
