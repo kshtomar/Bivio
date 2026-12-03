@@ -47,7 +47,7 @@ The Mac App Store's own sandbox is not required for direct downloads. It would a
 
 ## Open items for review
 
-- **Pinned Tectonic download not yet exercised.** `scripts/build.sh` now fetches the official Tectonic 0.17.0 release for Apple silicon. It checks the archive against the SHA-256 GitHub publishes for it (`a3f1cac7…d45667`) and requires that the archive hold only the `tectonic` program. Before the first release, run `rm -rf build/vendor && scripts/build.sh` once without `TECTONIC_BINARY`, then confirm the app builds and the test suite passes with that binary. Until then, local builds have used `TECTONIC_BINARY` pointing at a Tectonic 0.17.0 from a tool cache on the developer's Mac. Also check, by its SHA-256 or by rebuilding with the release binary, that it matches the official release.
+- **Pinned Tectonic download: resolved 2026-12-02.** `scripts/build.sh` fetched the official 0.17.0 release, which matched its pinned SHA-256 and held only `tectonic`, and the app now bundles it. All 20 suites (306 checks) pass with it. The Tectonic used before then, from a tool cache on the developer's Mac, reported the same version but was a different file. It is no longer used.
 - **Turn on GitHub private vulnerability reporting** for the repository (Settings → Code security), so the reporting route below works.
 - **Signing identity and notarization credentials.** `scripts/release.sh` needs a Developer ID Application certificate and a `notarytool` profile. Hardened-runtime signing was checked ad hoc: the compiler, package-installer and SyncTeX suites pass with it.
 - **CI first run.** `.github/workflows/ci.yml` hasn't run yet. Check its first run on GitHub's macOS runner, since the window tests and the Swift toolchain version there are untested.
