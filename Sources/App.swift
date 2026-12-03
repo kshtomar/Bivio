@@ -639,9 +639,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         if allowDownloads {status.stringValue="Installing \(installing.joined(separator:", "))…"}
         installButton.isEnabled=false
         let builder=compiler!,inventory=packages!,projectFiles=files,texEngine=engine,catalog=catalog;builder.prepareForBuild()
+        // The last successful build of this project (kept by cleanupBuilds): its .aux files let
+        // an unchanged document finish in one TeX pass. Only a folder in this project's builds.
+        let previous=lastGoodPDF.map{$0.deletingLastPathComponent()}.flatMap{Sandbox.real($0.deletingLastPathComponent()) == Sandbox.real(builds) ? $0 : nil}
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let before=allowDownloads ? inventory.installedFiles() : []
-            let result=builder.build(main:main,output:output,allowDownloads:allowDownloads,engine:texEngine,project:project)
+            let result=builder.build(main:main,output:output,allowDownloads:allowDownloads,engine:texEngine,project:project,previous:previous)
             let added=allowDownloads ? inventory.installedFiles().subtracting(before) : []
             // Only a failed build can be missing something; a successful one loaded everything it asked for.
             let missing=result.success || result.cancelled ? [] : inventory.missing(projectFiles:projectFiles,log:result.log,fromLogOnly:texEngine != .builtin,onCTAN:{catalog?.owner(of:$0) != nil})

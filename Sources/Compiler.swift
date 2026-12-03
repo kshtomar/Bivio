@@ -125,6 +125,16 @@ final class Compiler {
     /// documents are throwaway, so they keep no TeX Live cache (texLiveData is left out).
     func copy() -> Compiler { Compiler(binary: binary, cache: cache, packageFolder: packageFolder, texLive: texLive) }
 
+    /// True when `previous` is a real folder (not a link), other than this build's output, that
+    /// holds this document's .aux as a regular file: what a successful build of it leaves.
+    static func canReuse(_ previous: URL, for main: URL, output: URL) -> Bool {
+        let fm = FileManager.default
+        guard Sandbox.real(previous) != Sandbox.real(output),
+              (try? fm.attributesOfItem(atPath: previous.path)[.type]) as? FileAttributeType == .typeDirectory else { return false }
+        let aux = previous.appendingPathComponent(main.deletingPathExtension().lastPathComponent + ".aux")
+        return (try? fm.attributesOfItem(atPath: aux.path)[.type]) as? FileAttributeType == .typeRegular
+    }
+
     /// The TeX Live cache folder for a project: <texLiveData>/<hash of its real path>, so one
     /// project can't leave files there that another project's builds would load. Without
     /// texLiveData, a folder inside this build's output.
@@ -144,7 +154,12 @@ final class Compiler {
     /// document needs; the app passes it only after the user clicks Install. TeX Live engines
     /// never download. Every run is sandboxed (see Sandbox): it reads the project (default: the
     /// main file's folder) and writes only `output`.
-    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = 120, engine: TeXEngine = .builtin, project: URL? = nil) -> BuildResult {
+    ///
+    /// `previous` is the output folder of this document's last successful build. The built-in
+    /// engine reads its .aux, .toc, .out and similar files (read-only) on the first TeX pass, so
+    /// when they come out unchanged it needs no second pass: about half the time of a build.
+    /// When they do change (a new section, label or citation), it reruns as before.
+    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = 120, engine: TeXEngine = .builtin, project: URL? = nil, previous: URL? = nil) -> BuildResult {
         let start = Date()
         do {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -178,8 +193,15 @@ final class Compiler {
                 // --untrusted turns off shell escape and extra search folders. The package folder
                 // needs a search folder, so when it holds packages the flag is left out; shell escape
                 // stays off, because it is only ever on when asked for with -Z shell-escape.
+                // The previous build's folder is a search folder for the same reason.
                 var args = ["--synctex", "--keep-logs", "--keep-intermediates", "--outdir", output.path]
-                if hasPackageFiles, let packageFolder { args += ["-Z", "search-path=\(packageFolder.path)"] } else { args.insert("--untrusted", at: 0) }
+                var searchFolders: [URL] = []
+                if hasPackageFiles, let packageFolder { searchFolders.append(packageFolder) }
+                if let previous, Compiler.canReuse(previous, for: main, output: output) {
+                    searchFolders.append(previous); sandbox.readable.append(previous)
+                }
+                if searchFolders.isEmpty { args.insert("--untrusted", at: 0) }
+                for folder in searchFolders { args += ["-Z", "search-path=\(folder.path)"] }
                 if !allowDownloads { args.append("--only-cached") }
                 runs = [(binary, args + [main.path])]
                 env["TECTONIC_CACHE_DIR"] = cache.path

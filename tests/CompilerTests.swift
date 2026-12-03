@@ -60,6 +60,7 @@ func runCompilerTests(_ t: TestReport) throws {
     try require((PDFDocument(url:report.pdf!)?.pageCount ?? 0)>=4,"Sample report PDF incomplete: \(PDFDocument(url:report.pdf!)?.pageCount ?? 0) pages")
     try require(try Data(contentsOf:copy.appendingPathComponent("report.tex")) == original,"Compiler changed the sample report's source")
     t.pass("sample report with code listings compiles offline; source unchanged")
+    try runReuseTests(t,engine:engine)
     try runFigureTests(t,engine:engine)
     try runPackageFolderTests(t,good:good.pdf!)
     try runTeXLiveEngineTests(t,pdf:good.pdf!)
@@ -147,6 +148,47 @@ private func runTeXLiveEngineTests(_ t: TestReport, pdf: URL) throws {
         try require(!value.hasPrefix(home+"/Library/texlive") && !value.hasPrefix(home+"/.texlive") && !value.hasPrefix(Sandbox.real(URL(fileURLWithPath:NSTemporaryDirectory()))),"A TeX Live build got a shared folder: \(value)")
     }
     t.pass("TeX Live builds use a cache folder Bivio owns, one per project, and their own temporary folder")
+}
+
+/// A build that reads the last successful build's .aux files finishes in one TeX pass when they
+/// don't change, gives the same PDF text, still reruns when cross-references change, never
+/// writes into the earlier build, and ignores a folder that isn't a usable earlier build.
+private func runReuseTests(_ t: TestReport, engine: Compiler) throws {
+    let fm=FileManager.default
+    let root=t.folder.appendingPathComponent("reuse"),project=root.appendingPathComponent("Project")
+    try fm.createDirectory(at:project,withIntermediateDirectories:true)
+    let main=project.appendingPathComponent("main.tex")
+    func doc(_ extra: String) -> String {
+        "\\documentclass{article}\n\\begin{document}\n\\tableofcontents\n\(extra)\\section{Results}\\label{res}\nSee section~\\ref{res} on page~\\pageref{res}.\n\\end{document}\n"
+    }
+    func text(_ r: BuildResult) -> String {(r.pdf.flatMap{PDFDocument(url:$0)}?.string ?? "").replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"\u{00A0}",with:" ")}
+    func reran(_ r: BuildResult) -> Bool {r.log.contains("Rerunning TeX")}
+    try doc("").write(to:main,atomically:true,encoding:.utf8)
+    let first=engine.build(main:main,output:root.appendingPathComponent("b1"))
+    try require(first.success && reran(first),"A first build has no earlier .aux and should need two passes: \(first.log)")
+    let auxBefore=try Data(contentsOf:root.appendingPathComponent("b1/main.aux")),filesBefore=try fm.contentsOfDirectory(atPath:root.appendingPathComponent("b1").path).sorted()
+    try doc("").replacingOccurrences(of:"See section",with:"As shown in section").write(to:main,atomically:true,encoding:.utf8)
+    let second=engine.build(main:main,output:root.appendingPathComponent("b2"),previous:root.appendingPathComponent("b1"))
+    try require(second.success && !reran(second),"With the earlier .aux and unchanged references, one pass should do: \(second.log)")
+    try require(text(second).contains("As shown in section 1") && text(second).contains("1 Results"),"The one-pass PDF should have resolved references and contents: \(text(second))")
+    try require((try? Data(contentsOf:root.appendingPathComponent("b1/main.aux"))) == auxBefore && (try? fm.contentsOfDirectory(atPath:root.appendingPathComponent("b1").path).sorted()) == filesBefore,"A build must not write into the earlier build's folder")
+    // A new section before "Results" renumbers it: the stale .aux says 1, the rerun must say 2.
+    try doc("\\section{Intro}\nFirst.\n").write(to:main,atomically:true,encoding:.utf8)
+    let third=engine.build(main:main,output:root.appendingPathComponent("b3"),previous:root.appendingPathComponent("b2"))
+    try require(third.success && reran(third) && text(third).contains("See section 2") && text(third).contains("2 Results"),"Changed references must still rerun and resolve: \(text(third))")
+    // Not a usable earlier build: missing, a file, its own output, or a folder without main.aux.
+    let empty=root.appendingPathComponent("empty");try fm.createDirectory(at:empty,withIntermediateDirectories:true)
+    try require(!Compiler.canReuse(root.appendingPathComponent("missing"),for:main,output:root.appendingPathComponent("b4"))
+                && !Compiler.canReuse(main,for:main,output:root.appendingPathComponent("b4"))
+                && !Compiler.canReuse(root.appendingPathComponent("b3"),for:main,output:root.appendingPathComponent("b3"))
+                && !Compiler.canReuse(empty,for:main,output:root.appendingPathComponent("b4"))
+                && Compiler.canReuse(root.appendingPathComponent("b3"),for:main,output:root.appendingPathComponent("b4")),"canReuse should accept only another folder holding this document's .aux")
+    let linked=root.appendingPathComponent("linked");try? fm.removeItem(at:linked)
+    try fm.createSymbolicLink(at:linked,withDestinationURL:root.appendingPathComponent("b3"))
+    try require(!Compiler.canReuse(linked,for:main,output:root.appendingPathComponent("b4")),"A link to an earlier build should not be reused")
+    let fallback=engine.build(main:main,output:root.appendingPathComponent("b4"),previous:empty)
+    try require(fallback.success && reran(fallback) && text(fallback).contains("See section 2"),"Without a usable earlier build, a build works as before: \(fallback.log)")
+    t.pass("reusing the last good build's .aux skips the second TeX pass when nothing changed, and still reruns when references change")
 }
 
 /// PNG and PDF figures compile through \\includegraphics with installed packages.
