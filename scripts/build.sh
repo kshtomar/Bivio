@@ -28,6 +28,12 @@ fi
 if [ ! -d MCP/node_modules/@modelcontextprotocol/sdk ]; then echo "Run npm --prefix MCP ci before building." >&2; exit 1; fi
 mkdir -p "$APP/Contents/MacOS" "$RES/Examples/Welcome" "$RES/Examples/Sample Report"
 export CLANG_MODULE_CACHE_PATH="$PWD/build/clang-cache-v3"
+# Clang's module cache records its own absolute path, so a cache from before the checkout was
+# moved or renamed fails the build. Start a fresh one whenever that path changes.
+if [ "$(cat "$CLANG_MODULE_CACHE_PATH/.path" 2>/dev/null)" != "$CLANG_MODULE_CACHE_PATH" ]; then
+    rm -rf "$CLANG_MODULE_CACHE_PATH"; mkdir -p "$CLANG_MODULE_CACHE_PATH"
+    printf '%s' "$CLANG_MODULE_CACHE_PATH" > "$CLANG_MODULE_CACHE_PATH/.path"
+fi
 swiftc -swift-version 5 -O -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift -o "$APP/Contents/MacOS/Bivio"
 clang -O2 -mmacosx-version-min=14.0 -DSYNCTEX_STANDALONE -I Vendor/SyncTeX Vendor/SyncTeX/synctex_main.c Vendor/SyncTeX/synctex_parser.c Vendor/SyncTeX/synctex_parser_utils.c -lz -o "$RES/synctex"
 mkdir -p "$RES/Licenses"
