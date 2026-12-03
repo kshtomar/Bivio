@@ -962,11 +962,9 @@ DEFINE_SYNCTEX_TREE_GETSETRESET(target);
 #endif
 
 #define SYNCTEX_HAS_CHILDREN(NODE) (NODE && _synctex_tree_child(NODE))
-#ifdef SYNCTEX_STANDALONE
-#include "/usr/local/include/node/zlib.h"
-#else
+/* Local patch: upstream's standalone build includes Node's zlib.h by absolute path
+ * (/usr/local/include/node/zlib.h), which exists only on some Macs. Use the SDK's. */
 #include <zlib.h>
-#endif
 
 #ifdef SYNCTEX_NOTHING
 #pragma mark -
