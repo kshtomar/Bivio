@@ -21,7 +21,7 @@ Use the `latex-workbench` MCP tools for app operations. They act on the running 
 - `get_pdf_text` reads the displayed PDF; check `get_state.pdf_current` because a failed build preserves the last successful PDF.
 - `jump_to_pdf` uses one-based source line/column and returns a page and coordinates. `jump_to_source` accepts one-based page and PDF points from the media box's bottom-left. Mappings can resolve generated text or math to a containing source line.
 - `rename_file`, `duplicate_file`, `get_file_info` and `set_main_document` use app operations. A rename does not rewrite `\input`, `\include` or image references; update relevant references when the user asks for a complete rename. Renaming an exported PDF does not rename its source.
-- Project file tools reject traversal, symlinks escaping the project, and internal `.folio` paths. The plugin does not grant blanket permission for unrelated files or actions.
+- Project file tools reject traversal, symlinks escaping the project, and internal `.workbench` paths. The plugin does not grant blanket permission for unrelated files or actions.
 
 ## Settings, commands, packages and Symbols
 

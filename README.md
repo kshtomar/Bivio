@@ -20,7 +20,7 @@ Compiling only ever uses packages that are already installed; nothing is downloa
 
 **Packages** (the box icon on the left) lists every LaTeX package in TeX Live. Install fetches one together with the packages it needs. Packages the built-in compiler's package set has come from there; the others (about a thousand, mostly newer ones) come from CTAN's TeX Live archive into `~/Library/Application Support/LaTeX Workbench/Packages`. Dependencies are the ones TeX Live lists plus any the package turns out to load, found by loading it in a test document. If a package still won't load, Install takes it out again and says why, for example that it needs a newer LaTeX than the built-in compiler has.
 
-**LaTeX Workbench → Settings… (⌘,)** contains **Compiler**, which picks the TeX engine for the project: **XeLaTeX (built-in)**, which ships with the app, or **pdfLaTeX**, **LuaLaTeX** and **XeLaTeX (TeX Live)** from a TeX Live installation on this Mac (MacTeX, `/usr/local/texlive`, Homebrew or `PATH`). Without TeX Live those three are shown but off, with a link to get MacTeX; the menu looks again each time it opens. The choice is saved in the project's `.folio/project.json`. TeX Live engines run through `latexmk` when it is there, with SyncTeX and without shell escape, and also see the packages installed through Workbench (after TeX Live's own).
+**LaTeX Workbench → Settings… (⌘,)** contains **Compiler**, which picks the TeX engine for the project: **XeLaTeX (built-in)**, which ships with the app, or **pdfLaTeX**, **LuaLaTeX** and **XeLaTeX (TeX Live)** from a TeX Live installation on this Mac (MacTeX, `/usr/local/texlive`, Homebrew or `PATH`). Without TeX Live those three are shown but off, with a link to get MacTeX; the menu looks again each time it opens. The choice is saved in the project's `.workbench/project.json`. TeX Live engines run through `latexmk` when it is there, with SyncTeX and without shell escape, and also see the packages installed through Workbench (after TeX Live's own).
 
 A failed build keeps the previous successful PDF. Open **Build log** to read compiler output, then click an error location to jump to its source. **Stop** cancels the active build. Runaway builds time out after 120 seconds. Use **Fit**, **+**, and **−** for PDF zoom; **⌘E** or **Export PDF** saves `main.pdf` beside `main.tex` (using the actual main-document filename). It compiles pending edits first, even when Auto is off. The exported PDF appears immediately in the Files sidebar and remains listed when you reopen the project. Click a PDF in Files to show it in the preview pane, in the same window, while your source stays in the editor; **Back to Document PDF** returns to the compiled PDF. File → Reveal Exported PDF in Finder locates it.
 
@@ -37,9 +37,9 @@ Renaming preserves the extension (adds it if omitted), rejects existing destinat
 ## Files and recovery
 
 - Source files stay in the project folder you opened.
-- Each saved file's preceding version is stored in `.folio/backups/`, mirroring its relative path. This is a single previous version, not full history.
-- Temporary builds and logs live in `.folio/builds/`. Older builds are pruned, while the currently displayed successful build is retained.
-- `.folio/project.json` remembers the main document.
+- Each saved file's preceding version is stored in `.workbench/backups/`, mirroring its relative path. This is a single previous version, not full history.
+- Temporary builds and logs live in `.workbench/builds/`. Older builds are pruned, while the currently displayed successful build is retained.
+- `.workbench/project.json` remembers the main document. Older `.folio` project data migrates automatically on opening; settings and recovery files are preserved, and conflicting files are never overwritten.
 - LaTeX Workbench's package cache and writable example copies live in `~/Library/Application Support/LaTeX Workbench/`.
 - If the current file changed externally while you have unsaved edits, LaTeX Workbench asks whether to reload or save your edits separately instead of silently overwriting it.
 

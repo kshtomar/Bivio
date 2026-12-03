@@ -1,6 +1,6 @@
 {
   "name": "latex-workbench",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Agent tools for the local LaTeX Workbench macOS app.",
   "author": {
     "name": "Local Workbench project"

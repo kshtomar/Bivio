@@ -34,7 +34,7 @@ func runCompilerTests(_ t: TestReport) throws {
     let updated=engine.build(main:main,output:root.appendingPathComponent("build-two"))
     try require(updated.success && PDFDocument(url:updated.pdf!)?.string?.contains("Second content") == true,"Dependency edit missing from PDF")
     t.pass("changed included file updates PDF")
-    try "\\undefinedFolioCommand\n".write(to:child,atomically:true,encoding:.utf8)
+    try "\\undefinedWorkbenchCommand\n".write(to:child,atomically:true,encoding:.utf8)
     let failed=engine.build(main:main,output:root.appendingPathComponent("build-error"))
     try require(!failed.success && failed.pdf == nil,"Invalid LaTeX incorrectly succeeded")
     try require(failed.issues.contains{$0.line == 1 && $0.file.contains("chapter")},"Error location not parsed: \(failed.log)")

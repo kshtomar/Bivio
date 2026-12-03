@@ -58,7 +58,7 @@ async function callApp(method,params,signal) {
 }
 
 const session={session_id:z.string().uuid().describe('Current project session_id from get_state. Refresh it after opening another project.')};
-const filePath=z.string().min(1).describe('Path relative to the open project, or an absolute path inside it. Symlink escapes and internal .folio files are rejected.');
+const filePath=z.string().min(1).describe('Path relative to the open project, or an absolute path inside it. Symlink escapes and internal .workbench files are rejected.');
 const positive=z.number().int().positive();
 const hash=z.string().regex(/^[a-f0-9]{64}$/);
 const settingsGuard={...session,expected_settings_sha256:hash.describe('Current settings_sha256 from get_settings; rejects stale preferences.')};

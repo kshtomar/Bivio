@@ -51,7 +51,7 @@ extension AppController {
         if let value=value,value.split(separator:"/",omittingEmptySubsequences:false).contains("..") {throw AgentError("OUTSIDE_PROJECT","Parent traversal is not allowed in project file paths")}
         let file=agentPath(value,exists:exists),resolved=try agentCanonicalPath(file)
         let root=try agentCanonicalPath(project)
-        guard resolved.hasPrefix(root+"/"),!resolved.dropFirst(root.count+1).split(separator:"/").contains(".folio") else {throw AgentError("OUTSIDE_PROJECT","File must be inside the open project, outside internal .folio files")}
+        guard resolved.hasPrefix(root+"/"),!resolved.dropFirst(root.count+1).split(separator:"/").contains(where:{[".workbench",".folio"].contains(String($0))}) else {throw AgentError("OUTSIDE_PROJECT","File must be inside the open project, outside internal .workbench files")}
         if exists {
             var directory:ObjCBool=false
             guard fm.fileExists(atPath:file.path,isDirectory:&directory),!directory.boolValue else{throw AgentError("NOT_FOUND","Project file does not exist")}
@@ -129,7 +129,7 @@ extension AppController {
                 let path=try string("path");guard path.hasPrefix("/") else{throw AgentError("INVALID_ARGUMENT","Project path must be absolute")}
                 let url=URL(fileURLWithPath:path);var directory:ObjCBool=false
                 guard fm.fileExists(atPath:path,isDirectory:&directory),directory.boolValue || url.pathExtension.lowercased() == "tex" else{throw AgentError("NOT_FOUND","Choose an existing project directory or .tex file")}
-                try agentSafeSave();openProject(url);done(.success(agentState()))
+                try agentSafeSave();try migrateProjectStorage(in:directory.boolValue ? url : url.deletingLastPathComponent());openProject(url);done(.success(agentState()))
             case "create_project":
                 let path=try string("path"),url=URL(fileURLWithPath:path)
                 guard path.hasPrefix("/"),!fm.fileExists(atPath:path) else{throw AgentError("ALREADY_EXISTS","Use a new absolute project folder path")}

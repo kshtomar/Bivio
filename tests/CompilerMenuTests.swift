@@ -52,7 +52,7 @@ func runCompilerMenuTests(_ app: AppController, _ t: TestReport) {
     let built = waitUntil(30, { !app.isBuilding && app.lastGoodPDF != nil })
     let calls = (try? String(contentsOf: t.folder.appendingPathComponent("calls.txt"), encoding: .utf8)) ?? ""
     t.check(built && calls.contains("latexmk") && popup.titleOfSelectedItem == "pdfLaTeX", "Choosing pdfLaTeX rebuilds the project with TeX Live: \(calls)")
-    let manifest = { (try? String(contentsOf: project.appendingPathComponent(".folio/project.json"), encoding: .utf8)) ?? "" }
+    let manifest = { (try? String(contentsOf: project.appendingPathComponent(".workbench/project.json"), encoding: .utf8)) ?? "" }
     t.check(manifest().contains("\"engine\" : \"pdflatex\""), "The project remembers its compiler: \(manifest())")
     capture(app.settingsWindow!, "compiler-pdflatex", t)
 

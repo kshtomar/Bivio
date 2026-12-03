@@ -15,8 +15,8 @@ To include your own files automatically, use these relative paths:
   logs/newton_N10.txt
 
 You can instead paste code/output into lstlisting environments and change
-figure filenames directly in the .tex source. The PDF is a preview; edit
-the .tex source. When uploading to Overleaf, preserve the subfolders.
+figure filenames directly in the .tex source. Compile the .tex source to
+generate a PDF preview. When uploading to Overleaf, preserve the subfolders.
 
 ASSIGNMENT REQUIREMENTS (paraphrased from the supplied two-page PDF)
 

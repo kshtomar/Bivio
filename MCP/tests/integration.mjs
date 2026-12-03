@@ -59,6 +59,7 @@ try{
  await fs.symlink('/private/tmp/outside-workbench-mcp.txt',path.join(project,'escape.txt'));
  await tool('read_file',{path:'escape.txt'},'OUTSIDE_PROJECT');
  await tool('read_file',{path:'../outside.txt'},'OUTSIDE_PROJECT');
+ await tool('read_file',{path:'.workbench/project.json'},'OUTSIDE_PROJECT');
  await tool('read_file',{path:'.folio/project.json'},'OUTSIDE_PROJECT');
  await fs.symlink('/private/tmp',path.join(project,'outside-dir'));
  await tool('create_file',{path:'outside-dir/should-not-create.tex',text:'bad'},'OUTSIDE_PROJECT');

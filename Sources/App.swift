@@ -86,7 +86,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var lastBuildResult: BuildResult?
     var compiler: Compiler!
     var packages: PackageInventory!
-    /// The project's TeX engine, kept in .folio/project.json. Built-in unless the user picks a TeX Live one.
+    /// The project's TeX engine, kept in .workbench/project.json. Built-in unless the user picks a TeX Live one.
     var engine: TeXEngine = .builtin
     /// TeX Live on this Mac, if any; looked for at launch and each time the Compiler menu opens.
     var texLive: TeXLive?
@@ -138,7 +138,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         if let root=AppController.testRoot {return root.appendingPathComponent("Application Support")}
         return fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LaTeX Workbench")
     }
-    var projectManifest: URL? { project?.appendingPathComponent(".folio/project.json") }
+    var projectManifest: URL? { project?.appendingPathComponent(".workbench/project.json") }
     /// Packages installed from CTAN, flat in one folder every engine searches.
     var packageFolder: URL { support.appendingPathComponent("Packages") }
     func makeCompiler() {
@@ -168,8 +168,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             if let i = args.firstIndex(of:"--project"), args.count > i+1 {
                 openProject(URL(fileURLWithPath:args[i+1]))
             } else if let path = prefs.string(forKey:"lastProject") {
-                let relocated=path.replacingOccurrences(of:"/Users/kshitij.tomar/Documents/ChatGPT/halo 2/folio",with:"/Users/kshitij.tomar/Projects/LaTeX Workbench").replacingOccurrences(of:"/Users/kshitij.tomar/Projects/Folio",with:"/Users/kshitij.tomar/Projects/LaTeX Workbench")
-                if fm.fileExists(atPath:relocated) {openProject(URL(fileURLWithPath:relocated))} else {openExample("Welcome")}
+                if fm.fileExists(atPath:path) {openProject(URL(fileURLWithPath:path))} else {openExample("Welcome")}
             } else { openExample("Welcome") }
             let suffix=Bundle.main.bundleIdentifier?.split(separator:".").last.map(String.init) ?? "editor"
             let socketPath: String
@@ -467,8 +466,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     func openProject(_ url:URL) {
         guard saveCurrent() else{return}
         var isDir:ObjCBool=false; guard fm.fileExists(atPath:url.path,isDirectory:&isDir) else{return}
+        let root=isDir.boolValue ? url : url.deletingLastPathComponent()
+        do {try migrateProjectStorage(in:root)}
+        catch {alert("Could not open project",error.localizedDescription);return}
         compiler?.cancel(); session=UUID(); buildAgain=false; missingPackages=[]; downloadNextBuild=false; updateInstallBar()
-        project=isDir.boolValue ? url : url.deletingLastPathComponent()
+        project=root
         files=sourceFiles(project!)
         let manifest=projectManifest.flatMap{try? Data(contentsOf:$0)}.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:String]}
         let savedMain=manifest?["main"].map{project!.appendingPathComponent($0)}
@@ -558,7 +560,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             let disk=try String(contentsOf:current,encoding:.utf8)
             if disk != loadedText {
                 guard interactive else{return false}
-                let a=NSAlert(); a.messageText="This file changed outside Folio"
+                let a=NSAlert(); a.messageText="This file changed outside LaTeX Workbench"
                 a.informativeText="Reload the disk version, keep your edits in a separate file, or cancel. LaTeX Workbench will not overwrite the external changes."
                 a.addButton(withTitle:"Reload Disk Version"); a.addButton(withTitle:"Save My Edits As…"); a.addButton(withTitle:"Cancel")
                 let choice=a.runModal()
@@ -571,7 +573,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             }
             // Preserve one recoverable previous version per edited file.
             if let project=project {
-                let backup=project.appendingPathComponent(".folio/backups").appendingPathComponent(relative(current))
+                let backup=project.appendingPathComponent(".workbench/backups").appendingPathComponent(relative(current))
                 try fm.createDirectory(at:backup.deletingLastPathComponent(),withIntermediateDirectories:true)
                 try disk.write(to:backup,atomically:true,encoding:.utf8)
             }
@@ -609,7 +611,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         packageBrowser?.updateStatus()   // Install and Uninstall wait while a build runs
         buildButton.title="Compiling…"; buildButton.isEnabled=false; cancelButton.isHidden=false; progress.startAnimation(nil)
         status.stringValue="Compiling \(relative(main))…"
-        let output=project.appendingPathComponent(".folio/builds/\(UUID().uuidString)")
+        let output=project.appendingPathComponent(".workbench/builds/\(UUID().uuidString)")
         let allowDownloads=downloadNextBuild; downloadNextBuild=false
         let installing=missingPackages.filter{$0.available}.map{$0.name}
         if allowDownloads {status.stringValue="Installing \(installing.joined(separator:", "))…"}
@@ -682,7 +684,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         }
     }
     func cleanupBuilds() {
-        guard let builds=project?.appendingPathComponent(".folio/builds"),let all=try? fm.contentsOfDirectory(at:builds,includingPropertiesForKeys:[.creationDateKey]) else{return}
+        guard let builds=project?.appendingPathComponent(".workbench/builds"),let all=try? fm.contentsOfDirectory(at:builds,includingPropertiesForKeys:[.creationDateKey]) else{return}
         let sorted=all.sorted{((try? $0.resourceValues(forKeys:[.creationDateKey]).creationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys:[.creationDateKey]).creationDate) ?? .distantPast)}
         for folder in sorted.dropFirst(12) where folder != lastGoodPDF?.deletingLastPathComponent() {try? fm.removeItem(at:folder)}
     }
@@ -814,7 +816,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func welcomeExample(){openExample("Welcome")}
     @objc func assignmentExample(){openExample("Assignment 4")}
-    @objc func showHelp(){alert("LaTeX Workbench Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Assignment 4 Test Copy opens an independent copy of your report. Originals stay untouched. A previous file version is kept in .folio/backups inside each project.")}
+    @objc func showHelp(){alert("LaTeX Workbench Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Assignment 4 Test Copy opens an independent copy of your report. Originals stay untouched. A previous file version is kept in .workbench/backups inside each project.")}
     @objc func about(){
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
         alert("LaTeX Workbench", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")

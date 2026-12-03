@@ -19,9 +19,9 @@ TECTONIC_CACHE_SEED=/absolute/path/to/TeXCache \
 ./scripts/build.sh
 ```
 
-On this Mac, the existing Codex runtime supplies the compiler bootstrap binary. If that path is absent, the script looks for `tectonic` on PATH. An explicitly provided `TECTONIC_BINARY` must be executable. The seed is copied only when the app resources do not already contain TeXCache; this Mac also has legacy build/temp seed fallbacks. The built app bundles its own compiler/cache and does not depend on Codex runtime paths at execution time. Build/installation does not fetch additional TeX packages: normal compilation stays offline, and package installation is an explicit app action.
+On this Mac, the existing Codex runtime supplies the compiler bootstrap binary. If that path is absent, the script looks for `tectonic` on PATH. An explicitly provided `TECTONIC_BINARY` must be executable. The seed is copied only when the app resources do not already contain TeXCache; this Mac uses the installed app cache as its default seed. The built app bundles its own compiler/cache and does not depend on Codex runtime paths at execution time. Build/installation does not fetch additional TeX packages: normal compilation stays offline, and package installation is an explicit app action.
 
-The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/LaTeX Workbench.app`. Current app version: 0.4.0; local plugin/MCP version: 0.2.0. This personal build is ad-hoc signed; it is not a notarized public distribution.
+The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/LaTeX Workbench.app`. Current app version: 0.4.1; local plugin/MCP version: 0.2.1. This personal build is ad-hoc signed; it is not a notarized public distribution.
 
 ## Test the affected behavior
 
