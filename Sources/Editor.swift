@@ -10,6 +10,25 @@ final class SourceClipView: NSClipView {
 }
 
 final class LatexEditor: NSTextView {
+    private var spellingSource:String?
+    private var spellingExclusions=IndexSet()
+    private var spellingTimer:Timer?
+    func permitsSpelling(in range:NSRange)->Bool {
+        if spellingSource != string {
+            spellingSource=string;spellingExclusions=LatexSpelling.exclusions(in:string)
+        }
+        return LatexSpelling.allows(range,excluded:spellingExclusions,length:(string as NSString).length)
+    }
+    func scheduleSpellingCheck() {
+        spellingTimer?.invalidate()
+        spellingTimer=Timer.scheduledTimer(withTimeInterval:0.4,repeats:false){[weak self] _ in
+            guard let self=self,self.isContinuousSpellCheckingEnabled else{return}
+            let all=NSRange(location:0,length:(self.string as NSString).length)
+            // Recheck the whole context: adding a math delimiter can change later prose.
+            self.layoutManager?.removeTemporaryAttribute(.spellingState,forCharacterRange:all)
+            if all.length>0 {self.checkText(in:all,types:NSTextCheckingResult.CheckingType.spelling.rawValue,options:[:])}
+        }
+    }
     var onSave: (() -> Void)?
     var onNavigateToPDF: ((Int) -> Void)?
     override func mouseDown(with event:NSEvent) {
@@ -66,6 +85,7 @@ final class LatexEditor: NSTextView {
         }
         store.endEditing()
         typingAttributes=attrs
+        scheduleSpellingCheck()
     }
 }
 

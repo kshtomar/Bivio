@@ -30,7 +30,7 @@ extension AppController {
     }
     func agentBuildResult()->[String:Any] {
         guard let result=lastBuildResult else{return ["available":false]}
-        return ["available":true,"success":result.success,"cancelled":result.cancelled,"seconds":result.seconds,"generation":agentBuildGeneration,"issues":result.issues.map{["file":$0.file,"line":$0.line,"message":$0.message] as [String:Any]},"pdf_path":result.pdf?.path ?? NSNull(),"missing_packages":missingPackages.map{["name":$0.name,"file":$0.file,"installable":$0.available] as [String:Any]}]
+        return ["available":true,"success":result.success,"cancelled":result.cancelled,"summary":result.explanation.summary,"suggestion":result.explanation.suggestion,"failure":result.failure?.rawValue ?? NSNull(),"seconds":result.seconds,"generation":agentBuildGeneration,"issues":result.issues.map{["file":$0.file,"line":$0.line,"message":$0.message,"severity":$0.severity.rawValue] as [String:Any]},"pdf_path":result.pdf?.path ?? NSNull(),"missing_packages":missingPackages.map{["name":$0.name,"file":$0.file,"installable":$0.available] as [String:Any]}]
     }
     func agentPath(_ value:String?,exists:Bool=true)->URL {
         // Called only after session/project validation; actual validation is throwing below.

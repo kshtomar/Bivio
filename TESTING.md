@@ -1,5 +1,25 @@
 # Bivio validation
 
+## Skill synchronization (plugin 0.2.4)
+
+The canonical Bivio skill now documents build feedback, diagnostic severity, runtime failure categories, transcript-only warnings and native spelling behavior/limits. Its generated marketplace copy and installed plugin copy match the maintained source. Skill validation passed for canonical, generated and installed copies; the updated standalone local-testing skill also passed validation.
+
+The supported Codex CLI installed `bivio@bivio-local` version 0.2.4. A read-only smoke check passed with 34 tools, live source hash verification, settings/packages/symbol reads, matching skill contents and a working fallback client. Evidence is under `tests/artifacts/runs/20261202-skill-update/installed-plugin.json`. The app was not restarted or modified for this instruction-only plugin update.
+
+## Build-failure explanations and coverage (0.4.5)
+
+The affected suites passed: `build-failures` (36), `spelling` (30), `compiler` (15), `editor-ui` (11), `window-layout` (99), `compiler-menu` (17), and `agent-bridge` (35): 243 checks, zero failures. Results are under `tests/artifacts/runs/20261202-231559/`. The native failure-output capture was inspected.
+
+Real invalid-command, missing-input, missing-math-delimiter, unclosed-group and first-build failures verify explanations, complete output, source links, preserved/stale previous PDFs, MCP feedback and recovery. Tests also cover warnings that appear only in the TeX transcript, extensionless included-file diagnostics, TeX Live relative paths, missing compiler startup, timeouts, and zero-exit builds with missing or unreadable PDFs. Outside-project diagnostic links are rejected. Existing compiler checks passed with the bundled compiler and real pdfLaTeX, LuaLaTeX and XeLaTeX.
+
+Build feedback includes the final TeX transcript as well as captured compiler output. Unknown errors retain a generic explanation and the original log; these checks do not establish coverage of every package, macro, font or external tool failure.
+
+## LaTeX-aware spelling (0.4.4)
+
+The `spelling` (30), `editor-settings` (14), `synctex-ui` (3), `editor-ui` (11), and `window-layout` (99) suites passed: 157 checks, zero failures. Results are under `tests/artifacts/runs/20261202-230409/`. Tests use isolated projects and preferences with access to the macOS graphics session.
+
+Coverage includes native spelling underlines, automatic rechecking after math delimiter edits, preservation of source/selection/Undo, and exclusions for commands, math, comments, structural arguments, nested definitions, code blocks, URLs and Unicode offsets. A native window capture was inspected. Checking uses macOS dictionaries without automatic source correction; it does not interpret arbitrary TeX macros.
+
 ## Preview menus and page badge (0.4.3)
 
 Localized validation passed `shortcuts` (16), `file-actions` (8), `editor-ui` (11), `window-layout` (99), and `agent-bridge` (35): 169 checks, zero failures. Results are under `tests/artifacts/runs/20261202-221856/`. Superseded footer/button checks were replaced with menu dispatch, zoom/fit, build-log visibility, optional page-badge placement and PDF-integrity checks.

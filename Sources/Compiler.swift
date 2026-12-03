@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 struct BuildResult {
     let success: Bool
@@ -8,24 +9,18 @@ struct BuildResult {
     let issues: [BuildIssue]
     /// True when Stop (UI or agent) ended the build; not a compile error.
     var cancelled: Bool = false
+    var failure: BuildFailure? = nil
 }
 struct BuildIssue {
     let file: String
     let line: Int
     let message: String
+    var severity: BuildSeverity = .error
 }
 /// Tectonic reports "error: main.tex:3: message"; TeX Live engines run with -file-line-error
 /// report "./main.tex:3: message".
 func parseIssues(_ text: String) -> [BuildIssue] {
-    let tectonic = try! NSRegularExpression(pattern: #"(?:error|warning): (.*?):(\d+): (.*)"#)
-    let fileLine = try! NSRegularExpression(pattern: #"^(?:\./)?([^:\s][^:]*\.(?:tex|sty|cls|ltx|bib|def|cfg)):(\d+): (.*)$"#)
-    return text.components(separatedBy: .newlines).compactMap { line in
-        let ns = line as NSString, range = NSRange(location: 0, length: ns.length)
-        guard let m = tectonic.firstMatch(in: line, range: range) ?? fileLine.firstMatch(in: line, range: range),
-              let n = Int(ns.substring(with: m.range(at: 2))) else { return nil }
-        return BuildIssue(file: ns.substring(with: m.range(at: 1)), line: n,
-                          message: ns.substring(with: m.range(at: 3)))
-    }
+    parseBuildDiagnostics(text)
 }
 
 /// The TeX engine a project builds with. The built-in one (Tectonic, a XeTeX) ships with the app;
@@ -152,6 +147,9 @@ final class Compiler {
             sandbox.readable = [project ?? main.deletingLastPathComponent()] + (packageFolder.map { [$0] } ?? [])
             sandbox.writable = [output]
             if engine == .builtin {
+                guard FileManager.default.isExecutableFile(atPath:binary.path) else {
+                    return BuildResult(success:false,pdf:nil,log:"The bundled compiler is missing or not executable: \(binary.path)",seconds:Date().timeIntervalSince(start),issues:[],failure:.launch)
+                }
                 // --untrusted turns off shell escape and extra search folders. The package folder
                 // needs a search folder, so when it holds packages the flag is left out; shell escape
                 // stays off, because it is only ever on when asked for with -Z shell-escape.
@@ -168,7 +166,7 @@ final class Compiler {
                 guard let texLive, let program = engine.program, let engineTool = texLive.tool(program) else {
                     let log = "\(engine.title) needs TeX Live, which wasn't found on this Mac. Install MacTeX (tug.org/mactex), or choose XeLaTeX (built-in) in the Compiler menu.\n"
                     try? log.write(to: logURL, atomically: true, encoding: .utf8)
-                    return BuildResult(success: false, pdf: nil, log: log, seconds: Date().timeIntervalSince(start), issues: [])
+                    return BuildResult(success: false, pdf: nil, log: log, seconds: Date().timeIntervalSince(start), issues: [],failure:.launch)
                 }
                 env["PATH"] = texLive.bin.path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
                 // Packages installed through Bivio, after TeX Live's own folders ("::" stands for
@@ -218,23 +216,35 @@ final class Compiler {
                 p.waitUntilExit()
                 lock.lock(); process = nil; let stop = cancellationRequested; lock.unlock()
                 status = p.terminationStatus
-                if timedOut || stop { break }
+                if timedOut || stop || status != 0 { break }
             }
             lock.lock(); let stopRequested = cancellationRequested; lock.unlock()
             try? handle.synchronize()
             var log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? "No compiler output."
+            // Tectonic can omit LaTeX warnings from stdout even when --keep-logs writes them.
+            // Preserve the final TeX transcript as well, so successful-but-incomplete output
+            // (for example undefined references) is visible to both the user and MCP.
+            let transcript=output.appendingPathComponent(main.deletingPathExtension().lastPathComponent+".log")
+            if let details=try? String(contentsOf:transcript,encoding:.utf8),!details.isEmpty {
+                log += "\n──────── TeX transcript (\(transcript.lastPathComponent)) ────────\n\n"+details
+            }
             if timedOut { log += "\nCompilation stopped after \(Int(timeout)) seconds. Check for an infinite TeX loop or missing network access.\n" }
             let pdf = output.appendingPathComponent(main.deletingPathExtension().lastPathComponent + ".pdf")
-            let ok = !timedOut && status == 0 && FileManager.default.fileExists(atPath: pdf.path)
+            let exists=FileManager.default.fileExists(atPath:pdf.path)
+            let readable = !timedOut && status == 0 && exists && (PDFDocument(url:pdf)?.pageCount ?? 0)>0
+            let ok = !timedOut && status == 0 && readable
             // A build that finished before Stop landed keeps its successful result.
             let cancelled = stopRequested && !timedOut && !ok
             if cancelled { log += "\nCompilation stopped by request.\n" }
+            let failure:BuildFailure? = ok || cancelled ? nil : timedOut ? .timeout : status != 0 ? .compiler : !exists ? .missingPDF : .invalidPDF
+            if failure == .missingPDF {log += "\nThe compiler finished without producing a PDF.\n"}
+            if failure == .invalidPDF {log += "\nThe compiler output is not a readable PDF.\n"}
             return BuildResult(success: ok, pdf: ok ? pdf : nil, log: log,
-                seconds: Date().timeIntervalSince(start), issues: cancelled ? [] : parseIssues(log), cancelled: cancelled)
+                seconds: Date().timeIntervalSince(start), issues: cancelled ? [] : parseIssues(log), cancelled: cancelled,failure:failure)
         } catch {
             lock.lock(); process = nil; lock.unlock()
             return BuildResult(success: false, pdf: nil, log: error.localizedDescription,
-                               seconds: Date().timeIntervalSince(start), issues: [])
+                               seconds: Date().timeIntervalSince(start), issues: [],failure:.launch)
         }
     }
 }

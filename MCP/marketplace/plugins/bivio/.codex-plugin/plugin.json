@@ -1,6 +1,6 @@
 {
   "name": "bivio",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Agent tools for the local Bivio macOS app.",
   "author": {
     "name": "Local Bivio project"
