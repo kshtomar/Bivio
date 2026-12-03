@@ -48,9 +48,9 @@ The Mac App Store's own sandbox is not required for direct downloads. It would a
 ## Open items for review
 
 - **Pinned Tectonic download: resolved 2026-12-02.** `scripts/build.sh` fetched the official 0.17.0 release, which matched its pinned SHA-256 and held only `tectonic`, and the app now bundles it. All 20 suites (306 checks) pass with it. The Tectonic used before then, from a tool cache on the developer's Mac, reported the same version but was a different file. It is no longer used.
-- **Turn on GitHub private vulnerability reporting** for the repository (Settings → Code security), so the reporting route below works.
+- **Private vulnerability reporting: resolved 2026-12-02.** It is turned on for the repository, so the reporting route below works.
 - **Signing identity and notarization credentials.** `scripts/release.sh` needs a Developer ID Application certificate and a `notarytool` profile. Hardened-runtime signing was checked ad hoc: the compiler, package-installer and SyncTeX suites pass with it.
-- **CI first run.** `.github/workflows/ci.yml` hasn't run yet. Check its first run on GitHub's macOS runner, since the window tests and the Swift toolchain version there are untested.
+- **CI and CodeQL: resolved 2026-12-02.** `.github/workflows/ci.yml` passes every suite on GitHub's `macos-15` runner, including the window suites; the real TeX Live checks skip there because MacTeX isn't installed. CodeQL's first scans (Swift, JavaScript and Actions, `security-extended` queries) found nothing. The CI check is required on `main`, and Dependabot alerts are on.
 - **Test code ships in the app.** `build.sh` compiles `tests/*.swift` into the app binary. Test entry points run only with `--test` and other test flags, but a release build should leave them out.
 
 ## Reporting a vulnerability
