@@ -7,7 +7,7 @@ This local integration controls the running macOS app rather than compiling an u
 - App: `~/Applications/Bivio.app`
 - Local plugin: `bivio@bivio-local`
 - Codex skill: `~/.codex/skills/bivio/SKILL.md` (also bundled in the plugin)
-- Standalone MCP server: `node ~/Applications/LaTeX\ Bivio.app/Contents/Resources/MCP/server.mjs`
+- Standalone MCP server: `node ~/Applications/Bivio.app/Contents/Resources/MCP/server.mjs`
 - Deterministic MCP client: `~/.codex/skills/bivio/scripts/bivio.sh`
 
 The server/client bundles are self-contained JavaScript built with the official MCP SDK; they require Node.js, which is already installed on this Mac. The launcher checks PATH, `/opt/homebrew/bin/node`, and `/usr/local/bin/node`. An MCP host can launch the app's `Contents/Resources/MCP/run.sh` as a stdio server. The server advertises its tools even if the app is not running, and starts the installed app when a tool needs it. Explicit `--socket PATH` selects an existing test app and disables auto-launch.
