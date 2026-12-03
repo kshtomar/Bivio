@@ -2,8 +2,6 @@
 
 A free, native macOS LaTeX editor: local source editor, bundled Tectonic compiler, and native PDF preview, side by side. *Bivio* is Italian for a fork in the road, where two ways meet: your source and its PDF. No browser, server, account, or subscription is needed.
 
-Formerly LaTeX Workbench. Bivio moves the old app's settings, packages and projects' `.workbench` data over automatically the first time it starts.
-
 ## Open the installed app
 
 Open `~/Applications/Bivio.app` in Finder, or search for Bivio with Spotlight.

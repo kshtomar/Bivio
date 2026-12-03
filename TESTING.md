@@ -34,7 +34,7 @@ The installed local MCP plugin is version 0.2.2. Its read-only smoke check passe
 - `package-descriptions`: 1 passing checks.
 - `package-installer`: 11 passing checks.
 - `package-reading`: 5 passing checks.
-- `project-storage`: 6 passing checks (including the LaTeX Workbench → Bivio migration).
+- `project-storage`: 6 passing checks (including legacy project-data migration).
 - `shortcuts`: 16 passing checks.
 - `symbols-ui`: 19 passing checks.
 - `symbols`: 5 passing checks.
