@@ -47,6 +47,7 @@ fi
 # 2. Build, so the tests run against the current code and the suite map is current.
 if [ "$DRY" = 0 ] || [ ! -x "$APP" ]; then
     echo "Building…"
+    mkdir -p "$ROOT/build"
     if ! ./scripts/build.sh > "$ROOT/build/last-build.log" 2>&1; then
         echo "Build failed; see build/last-build.log" >&2; tail -20 "$ROOT/build/last-build.log" >&2; exit 1
     fi
