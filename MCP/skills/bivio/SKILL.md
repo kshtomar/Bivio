@@ -16,7 +16,10 @@ Use the `bivio` MCP tools for app operations. They act on the running editor, in
 ## Compile and inspect
 
 - Respect the current compiler in `get_state.engine`; `engines` lists available choices. Builds do not download packages. If `missing_packages` is returned, report it and use the app’s Install workflow rather than silently replacing the compiler.
-- `compile` waits and returns `success`, timing and structured file/line diagnostics. A failed build can return `success: false` without an MCP tool error. Use `get_build_log` for details, then correct source within the user's scope.
+- `compile` waits and returns `success`, timing, `summary`, `suggestion` and structured diagnostics. A failed build can return `success: false` without an MCP tool error. Explain the summary and suggested next step, then use `get_build_log` when the underlying details are needed; correct source only within the user's scope.
+- Each issue has `severity` (`error` or `warning`). Warnings can accompany a successful PDF; an unlocated diagnostic has an empty `file` and line zero. Do not invent a source location or treat a warning as a failed build. Reported locations may follow the actual mistake; included-file names can omit `.tex`.
+- `failure` can identify `compiler`, `timeout`, `launch`, `missingPDF` or `invalidPDF`; it is null when no category is supplied, so inspect `success` and `cancelled` as well. A zero compiler exit status is insufficient when PDF output is missing or unreadable. Cancellation is separate from a timeout or source error.
+- Build feedback includes captured compiler output and the final TeX transcript, which can contain warnings absent from stdout. `get_build_log` returns the saved log (subject to the app's response-size limit). Keep unknown failures grounded in the original messages rather than guessing a cause. `get_state.last_build` contains the same feedback fields.
 - `export_pdf` builds pending edits when needed and returns the actual saved path beside the main `.tex`. Do not infer its destination from a previous build path.
 - `get_pdf_text` reads the displayed PDF; check `get_state.pdf_current` because a failed build preserves the last successful PDF.
 - `jump_to_pdf` uses one-based source line/column and returns a page and coordinates. `jump_to_source` accepts one-based page and PDF points from the media box's bottom-left. Mappings can resolve generated text or math to a containing source line.
@@ -32,6 +35,12 @@ Use the `bivio` MCP tools for app operations. They act on the running editor, in
 - `search_symbols` returns stable symbol IDs, commands, math/text modes and required import lines. `recognize_symbol` ranks x/y stroke arrays locally (top-left origin, y increases downward); distances are not probabilities and results are approximate. It does not change the user's drawing or source.
 - `insert_symbol` uses a returned `symbol_id`, the live source hash and an explicit UTF-16 selection. `automatic` shares the native context handling; `command_only` and `inline_math` are explicit alternatives. Required packages are never silently inserted or installed. Review the returned imports separately.
 - `activate_view` switches Editor, Packages, Symbols or Settings; Settings panes are `compilation`, `editor`, `shortcuts`. `get_state` reports the current activity view and Settings visibility/pane. Images and PDFs opened with `open_file` appear in the app's preview pane.
+
+## LaTeX-aware spelling
+
+The source editor automatically checks prose with macOS spelling dictionaries; automatic correction is off. Headings and formatted prose remain checkable. Common command names, math, comments, citation/reference keys, paths, URLs, macro definitions and code/verbatim environments are excluded. The filter does not interpret arbitrary custom macros or TeX category-code changes. A successful compile does not establish correct spelling.
+
+There is no dedicated MCP spelling tool, spelling-results field or spelling preference in `set_settings`. Underlines, suggestions, Ignore/Learn Spelling and the checking toggle use the native editor context menu. Use a screenshot/native inspection for claims about underlines; do not infer them from `compile` or `get_state`. Native checking can leave the word under the caret unmarked until editing moves away. If proofreading through MCP, read the live source and respect its LaTeX structure; apply any authorized corrections with the usual source hash, UTF-16 offsets and Undo workflow.
 
 ## Preview and sidebar controls
 

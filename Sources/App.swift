@@ -315,7 +315,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         editorScroll.drawsBackground=true
         editor.isRichText=false; editor.isAutomaticQuoteSubstitutionEnabled=false
         editor.isAutomaticDashSubstitutionEnabled=false; editor.isAutomaticTextReplacementEnabled=false
-        editor.isAutomaticSpellingCorrectionEnabled=false; editor.isContinuousSpellCheckingEnabled=false
+        editor.isAutomaticSpellingCorrectionEnabled=false; editor.isContinuousSpellCheckingEnabled=true
+        editor.isGrammarCheckingEnabled=false
         editor.font = .monospacedSystemFont(ofSize:13,weight:.regular)
         editor.textContainerInset=NSSize(width:12,height:16)
         editor.isVerticallyResizable=true; editor.isHorizontallyResizable=false
@@ -683,7 +684,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                         self.pendingForward=nil
                         if self.pendingExport {self.pendingExport=false;self.status.stringValue="PDF not exported — install the missing packages first"}
                     } else {
-                        self.status.stringValue="Build failed • Last successful PDF kept"
+                        self.status.stringValue=self.lastGoodPDF == nil ? "Build failed • No PDF produced" : "Build failed • Last successful PDF kept"
                         self.logMenuItem.toolTip="Build Errors"; self.setLogVisible(true)
                         self.pendingForward=nil
                         if self.pendingExport {self.pendingExport=false;self.status.stringValue="PDF not exported — fix the build errors first"}
@@ -711,21 +712,35 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func renderLog() {
         let text=NSMutableAttributedString(string:"")
-        for (i,issue) in issueList.enumerated() {
-            text.append(NSAttributedString(string:"\(issue.file):\(issue.line)  \(issue.message)\n",attributes:[.link:"issue:\(i)",.font:NSFont.monospacedSystemFont(ofSize:11,weight:.medium)]))
+        if let result=lastBuildResult {
+            let feedback=result.explanation
+            text.append(NSAttributedString(string:feedback.summary+"\n",attributes:[.font:NSFont.systemFont(ofSize:13,weight:.semibold),.foregroundColor:NSColor.labelColor]))
+            if !feedback.suggestion.isEmpty {text.append(NSAttributedString(string:feedback.suggestion+"\n\n",attributes:[.font:NSFont.systemFont(ofSize:12),.foregroundColor:NSColor.labelColor]))}
         }
-        text.append(NSAttributedString(string:(issueList.isEmpty ? "" : "\n──────── Full build log ────────\n\n")+savedLog,
+        for (i,issue) in issueList.enumerated() {
+            let location=issue.file.isEmpty ? "" : "\(issue.file):\(issue.line)  "
+            var attributes:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.medium),.foregroundColor:NSColor.labelColor]
+            if diagnosticSource(issue) != nil {attributes[.link]="issue:\(i)"}
+            text.append(NSAttributedString(string:"\(issue.severity == .warning ? "Warning" : "Error"): \(location)\(issue.message)\n",attributes:attributes))
+        }
+        text.append(NSAttributedString(string:"\n──────── Full build log ────────\n\n"+savedLog,
             attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.regular),.foregroundColor:NSColor.labelColor]))
         logText.textStorage?.setAttributedString(text)
     }
     func textView(_ textView:NSTextView,clickedOnLink link:Any,at charIndex:Int)->Bool {
         let str=String(describing:link)
-        guard str.hasPrefix("issue:"),let i=Int(str.dropFirst(6)),i<issueList.count,let main=main else{return false}
+        guard textView === logText,str.hasPrefix("issue:"),let i=Int(str.dropFirst(6)),i>=0,i<issueList.count else{return false}
         let issue=issueList[i]
-        var url=issue.file.hasPrefix("/") ? URL(fileURLWithPath:issue.file) : main.deletingLastPathComponent().appendingPathComponent(issue.file)
-        if !fm.fileExists(atPath:url.path),url.pathExtension.isEmpty {url=url.appendingPathExtension("tex")}
-        if fm.fileExists(atPath:url.path) {selectFile(url);if current == url {goLine(issue.line)}}
+        guard let url=diagnosticSource(issue) else{return false}
+        selectFile(url);if current == url {goLine(issue.line)}
         return true
+    }
+    func diagnosticSource(_ issue:BuildIssue)->URL? {
+        guard issue.line>0,!issue.file.isEmpty,let main=main else{return nil}
+        var url=issue.file.hasPrefix("/") ? URL(fileURLWithPath:issue.file) : main.deletingLastPathComponent().appendingPathComponent(issue.file)
+        if url.pathExtension.isEmpty {url=url.appendingPathExtension("tex")}
+        guard ["tex","sty","cls","ltx","bib","def","cfg"].contains(url.pathExtension.lowercased()) else{return nil}
+        return try? agentProjectFile(url.path)
     }
     func goLine(_ line:Int) {
         let ns=editor.string as NSString; var location=0
