@@ -1,8 +1,9 @@
 import AppKit
 import PDFKit
 
-/// Covers Sources/Compiler.swift: building, error parsing, timeouts, Stop, figures, and the
-/// bundled Assignment 4 example. Uses installed packages only (no network).
+/// Covers Sources/Compiler.swift: building, error parsing, timeouts, Stop, figures, the bundled
+/// Assignment 4 example, the package folder, and the TeX Live engines (with a stand-in TeX Live).
+/// Uses installed packages only (no network).
 func runCompilerTests(_ t: TestReport) throws {
     let fm=FileManager.default
     let root=t.folder
@@ -60,6 +61,62 @@ func runCompilerTests(_ t: TestReport) throws {
     try require(try Data(contentsOf:copy.appendingPathComponent("assignment4_template.tex")) == original,"Compiler changed assignment source")
     t.pass("complete assignment and code listings compile offline; source unchanged")
     try runFigureTests(t,engine:engine)
+    try runPackageFolderTests(t,good:good.pdf!)
+    try runTeXLiveEngineTests(t,pdf:good.pdf!)
+}
+
+/// Packages in the package folder load without downloads, and shell escape stays off even though
+/// using that folder means leaving out --untrusted.
+private func runPackageFolderTests(_ t: TestReport, good: URL) throws {
+    let fm=FileManager.default
+    let root=t.folder.appendingPathComponent("package-folder"),folder=root.appendingPathComponent("Packages")
+    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+    try "\\ProvidesPackage{wbfolder}\n\\newcommand\\wbfolder{Loaded from the package folder}\n".write(to:folder.appendingPathComponent("wbfolder.sty"),atomically:true,encoding:.utf8)
+    let main=root.appendingPathComponent("uses-folder.tex"),marker=root.appendingPathComponent("shell-escape-ran")
+    try "\\documentclass{article}\n\\usepackage{wbfolder}\n\\begin{document}\n\\wbfolder\n\\immediate\\write18{touch '\(marker.path)'}\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
+    let base=bundledCompiler()
+    let without=Compiler(binary:base.binary,cache:base.cache).build(main:main,output:root.appendingPathComponent("without"))
+    try require(!without.success && notFoundFiles(in:without.log).contains("wbfolder.sty"),"A package outside the package folder should not be found")
+    let with=Compiler(binary:base.binary,cache:base.cache,packageFolder:folder).build(main:main,output:root.appendingPathComponent("with"))
+    try require(with.success,"A package in the package folder did not load: \(with.log)")
+    try require((PDFDocument(url:with.pdf!)?.string ?? "").contains("Loaded from the package folder"),"Package folder text missing from the PDF")
+    try require(!fm.fileExists(atPath:marker.path),"Shell escape ran while the package folder was in use")
+    t.pass("packages in the package folder load offline, and shell escape stays off")
+}
+
+/// pdfLaTeX, LuaLaTeX and TeX Live XeLaTeX run through latexmk (or the engine twice without it),
+/// with SyncTeX, no shell escape, file:line: errors, and Workbench's packages after TeX Live's.
+private func runTeXLiveEngineTests(_ t: TestReport, pdf: URL) throws {
+    let fm=FileManager.default
+    let root=t.folder.appendingPathComponent("texlive"),folder=root.appendingPathComponent("Packages")
+    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+    try "x".write(to:folder.appendingPathComponent("wbfolder.sty"),atomically:true,encoding:.utf8)
+    let main=root.appendingPathComponent("doc.tex")
+    try "\\documentclass{article}\n\\begin{document}\nTeX Live\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
+    let base=bundledCompiler()
+    let live=try makeFakeTeXLive(in:root,pdf:pdf)
+    let compiler=Compiler(binary:base.binary,cache:base.cache,packageFolder:folder,texLive:live)
+    for (engine,flag) in [(TeXEngine.pdflatex,"-pdf"),(.lualatex,"-lualatex"),(.xelatex,"-xelatex")] {
+        let out=root.appendingPathComponent("out-\(engine.rawValue)")
+        let result=compiler.build(main:main,output:out,engine:engine)
+        let call=(try? String(contentsOf:out.appendingPathComponent("call.txt"),encoding:.utf8)) ?? ""
+        let lines=call.components(separatedBy:"\n")
+        try require(result.success && result.pdf?.lastPathComponent == "doc.pdf","\(engine.title) build failed: \(result.log)")
+        try require(lines.first == "latexmk" && lines.contains(flag) && lines.contains("-latexoption=-synctex=1") && lines.contains("-latexoption=-no-shell-escape") && lines.contains("-latexoption=-file-line-error") && lines.contains("-outdir=\(out.path)"),"\(engine.title) got the wrong latexmk arguments: \(call)")
+        try require(call.contains("TEXINPUTS=.::\(folder.path):"),"\(engine.title) should search Workbench's packages after TeX Live's own: \(call)")
+    }
+    let noLatexmk=Compiler(binary:base.binary,cache:base.cache,packageFolder:folder,texLive:try makeFakeTeXLive(in:root.appendingPathComponent("plain"),pdf:pdf,withLatexmk:false))
+    try fm.createDirectory(at:root.appendingPathComponent("plain"),withIntermediateDirectories:true)
+    let plain=noLatexmk.build(main:main,output:root.appendingPathComponent("out-plain"),engine:.lualatex)
+    let calls=(try? String(contentsOf:root.appendingPathComponent("plain/calls.txt"),encoding:.utf8)) ?? ""
+    try require(plain.success && calls.components(separatedBy:"lualatex doc.tex").count-1 == 2,"Without latexmk the engine should run twice: \(calls)")
+    try "\\documentclass{article}\n\\begin{document}\nFAIL\n\\end{document}\n".write(to:main,atomically:true,encoding:.utf8)
+    let failed=compiler.build(main:main,output:root.appendingPathComponent("out-fail"),engine:.pdflatex)
+    try require(!failed.success && failed.issues.first?.file == "doc.tex" && failed.issues.first?.line == 3,"TeX Live file:line: errors were not parsed: \(failed.log)")
+    let missing=Compiler(binary:base.binary,cache:base.cache).build(main:main,output:root.appendingPathComponent("out-none"),engine:.lualatex)
+    try require(!missing.success && missing.log.contains("needs TeX Live"),"A TeX Live engine without TeX Live should explain itself")
+    try require(TeXLive(bin:URL(fileURLWithPath:"/usr/local/texlive/2026/bin/universal-darwin")).place == "TeX Live 2026","TeX Live place name")
+    t.pass("TeX Live engines: latexmk arguments, two runs without latexmk, errors, package search order")
 }
 
 /// PNG and PDF figures compile through \\includegraphics with installed packages.

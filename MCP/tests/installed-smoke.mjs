@@ -1,0 +1,37 @@
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+const here=path.dirname(fileURLToPath(import.meta.url));
+const expectedVersion=JSON.parse(await fs.readFile(path.join(here,'../package.json'),'utf8')).version;
+const root=process.env.WORKBENCH_PLUGIN_ROOT ?? path.join(os.homedir(),'.codex/plugins/cache/latex-workbench-local/latex-workbench',expectedVersion);
+const config=JSON.parse(await fs.readFile(path.join(root,'.mcp.json'),'utf8')).mcpServers['latex-workbench'];
+const expand=value=>value.replaceAll('${PLUGIN_ROOT}',root);
+const transport=new StdioClientTransport({command:expand(config.command),args:config.args.map(expand),cwd:expand(config.cwd),stderr:'pipe'});
+let stderr='';transport.stderr?.on('data',data=>{stderr+=data.toString();});
+const client=new Client({name:'installed-workbench-plugin-verification',version:'1.0.0'});
+const resultFile=process.argv[2];
+try {
+ await client.connect(transport);
+ const tools=await client.listTools();assert.equal(tools.tools.length,34);
+ const call=async(name,args={})=>{const reply=await client.callTool({name,arguments:args});assert.ok(!reply.isError,JSON.stringify(reply));return reply.structuredContent??JSON.parse(reply.content[0].text);};
+ const state=await call('get_state');assert.equal(state.app,'LaTeX Workbench');assert.ok(state.bridge.endsWith('/Agent/editor.sock'));
+ const settings=await call('get_settings',{session_id:state.session_id});assert.ok(settings.settings_sha256);
+ assert.ok((await call('list_shortcuts',{session_id:state.session_id})).shortcuts.some(x=>x.command==='bold'));
+ assert.ok((await call('search_symbols',{session_id:state.session_id,query:'\\alpha'})).symbols.some(x=>x.command==='\\alpha'));
+ assert.equal((await call('get_package',{session_id:state.session_id,name:'booktabs'})).name,'booktabs');
+ const source=await call('read_file',{session_id:state.session_id,path:state.open_file});
+ const after=await call('get_state');
+ if(after.revision===state.revision && after.session_id===state.session_id)assert.equal(source.sha256,state.editor_sha256);
+ assert.equal(createHash('sha256').update(source.text).digest('hex'),source.sha256);
+ const metadata=JSON.parse(await fs.readFile(path.join(root,'plugin.json'),'utf8'));
+ assert.equal(metadata.version,expectedVersion);
+ const installedSkill=await fs.readFile(path.join(os.homedir(),'.codex/skills/latex-workbench/SKILL.md'),'utf8');
+ const pluginSkill=await fs.readFile(path.join(root,'skills/latex-workbench/SKILL.md'),'utf8');assert.equal(installedSkill,pluginSkill);assert.equal(pluginSkill,await fs.readFile(path.join(here,'../skills/latex-workbench/SKILL.md'),'utf8'));
+ const results={success:true,plugin:metadata.name,plugin_version:metadata.version,transport:'stdio → private Unix socket',tool_count:tools.tools.length,tools:tools.tools.map(t=>t.name),live_app:state.app,api_version:state.api_version,live_source_hash_verified:true,standalone_and_plugin_skills_match:true,read_only:true,stderr};
+ await fs.writeFile(resultFile,JSON.stringify(results,null,2));console.log(JSON.stringify(results));
+}finally{await client.close();}

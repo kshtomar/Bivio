@@ -28,7 +28,8 @@ struct CatalogMatch {
     let file: String?
 }
 
-enum PackageStatus { case installed, notInstalled, notInCompiler }
+/// Every catalog package can be installed: from the compiler's bundle or from CTAN.
+enum PackageStatus { case installed, notInstalled }
 
 final class PackageCatalog {
     let packages: [CatalogPackage]
@@ -36,6 +37,7 @@ final class PackageCatalog {
     private let names: [String]
     private let stems: [[String]]
     fileprivate let ownerIndex: [String: String]
+    private let nameIndex: [String: Int]
 
     init(url: URL) throws {
         struct File: Decodable { let packages: [CatalogPackage] }
@@ -46,7 +48,11 @@ final class PackageCatalog {
         var owners: [String: String] = [:]
         for p in packages { for f in p.f where owners[f] == nil { owners[f] = p.n } }
         ownerIndex = owners
+        var byName: [String: Int] = [:]
+        for (i, p) in packages.enumerated() { byName[p.n] = i }
+        nameIndex = byName
     }
+    func package(named name: String) -> CatalogPackage? { nameIndex[name].map { packages[$0] } }
 
     /// Topics people can filter by, most common first.
     func commonTopics(limit: Int = 40) -> [String] {
@@ -84,37 +90,14 @@ final class PackageCatalog {
 extension PackageInventory {
     /// Status of one LaTeX package or class file, e.g. "longtable.sty".
     func status(of file: String, installed: Set<String>) -> PackageStatus {
-        if installed.contains(file) { return .installed }
-        return offeredFiles().contains(file) ? .notInstalled : .notInCompiler
-    }
-    /// Downloads one package or class by compiling a two-line document that loads it, with
-    /// downloads allowed, then reports whether the file is now installed. Called only from
-    /// the Install button.
-    func install(file: String, compiler: Compiler, scratch: URL) -> (installed: Bool, log: String) {
-        let stem = (file as NSString).deletingPathExtension
-        let isClass = file.hasSuffix(".cls")
-        let folder = scratch.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let source = isClass
-                ? "\\documentclass{\(stem)}\n\\begin{document}\nx\n\\end{document}\n"
-                : "\\documentclass{article}\n\\usepackage{\(stem)}\n\\begin{document}\nx\n\\end{document}\n"
-            let main = folder.appendingPathComponent("install.tex")
-            try source.write(to: main, atomically: true, encoding: .utf8)
-            let result = compiler.build(main: main, output: folder.appendingPathComponent("out"), allowDownloads: true)
-            // Some packages need options or another engine and stop the test document,
-            // but their files are fetched before that; what counts is the cache.
-            return (installedFiles().contains(file), result.log)
-        } catch {
-            return (false, error.localizedDescription)
-        }
+        installed.contains(file) ? .installed : .notInstalled
     }
 }
 
 /// Remembers which packages were installed with an Install button, so only those offer
 /// Uninstall; packages that ship with Workbench (the core LaTeX set) stay protected.
-/// Stored as JSON in Application Support: TeX Live package name → its installed .sty/.cls files.
+/// Stored as JSON in Application Support: TeX Live package name → the files it installed
+/// (.sty/.cls in the compiler cache; every file it put in the package folder).
 final class InstallLedger {
     let url: URL
     private(set) var packages: [String: [String]]
@@ -136,7 +119,17 @@ final class InstallLedger {
         if !touched.isEmpty { save() }
         return touched.sorted()
     }
+    /// Credits files a CTAN install put in the package folder to that package.
+    func record(package name: String, files: [String]) {
+        guard !files.isEmpty else { return }
+        packages[name] = Array(Set(packages[name] ?? []).union(files)).sorted(); save()
+    }
     func remove(_ name: String) { packages[name] = nil; save() }
+    /// The package's files that no other installed package lists, so removing them breaks nothing else.
+    func filesOnlyIn(_ name: String) -> [String] {
+        let others = Set(packages.filter { $0.key != name }.flatMap(\.value))
+        return (packages[name] ?? []).filter { !others.contains($0) }
+    }
     private func save() {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(packages).write(to: url, options: .atomic)
@@ -149,12 +142,13 @@ extension PackageCatalog {
 }
 
 extension PackageInventory {
-    /// Deletes these files from the compiler cache (an uninstall). Names with a path are refused.
+    /// Deletes these files from the compiler cache and the package folder (an uninstall). Names
+    /// with a path are refused.
     @discardableResult func remove(files: [String]) -> Int {
         let fm = FileManager.default
         var removed = 0
         let folders = ((try? fm.contentsOfDirectory(at: cache.appendingPathComponent("bundles/data"), includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true } + (packageFolder.map { [$0] } ?? [])
         for folder in folders {
             for file in files where !file.contains("/") && !file.hasPrefix(".") {
                 let path = folder.appendingPathComponent(file)

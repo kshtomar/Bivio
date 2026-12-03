@@ -74,3 +74,39 @@ func scratchCache(in folder: URL) throws -> URL {
     try FileManager.default.copyItem(at: Bundle.main.resourceURL!.appendingPathComponent("TeXCache"), to: cache)
     return cache
 }
+
+/// The text of every visible label and text field under a view, for checking what a pane says.
+func allText(in view: NSView) -> String {
+    guard !view.isHidden else { return "" }
+    var parts: [String] = []
+    if let field = view as? NSTextField { parts.append(field.stringValue) }
+    for child in view.subviews { parts.append(allText(in: child)) }
+    return parts.filter { !$0.isEmpty }.joined(separator: "\n")
+}
+
+/// A stand-in TeX Live bin folder, so the TeX Live engines can be tested on a Mac without one.
+/// Its latexmk (and, when withLatexmk is false, pdflatex/lualatex/xelatex) writes the arguments
+/// and TEXINPUTS it got to <outdir>/call.txt, appends to <folder>/calls.txt, and copies `pdf` in
+/// as the output. A source containing "FAIL" makes it fail with a file:line: error.
+func makeFakeTeXLive(in folder: URL, pdf: URL, withLatexmk: Bool = true) throws -> TeXLive {
+    let fm = FileManager.default
+    let bin = folder.appendingPathComponent("texlive-bin")
+    try? fm.removeItem(at: bin)
+    try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+    let script = """
+    #!/bin/sh
+    out="."; src=""
+    for a in "$@"; do case "$a" in -outdir=*) out="${a#-outdir=}";; -output-directory=*) out="${a#-output-directory=}";; *.tex) src="$a";; esac; done
+    { echo "$(basename "$0")"; for a in "$@"; do echo "$a"; done; echo "TEXINPUTS=$TEXINPUTS"; } > "$out/call.txt"
+    echo "$(basename "$0") $src" >> '\(folder.path)/calls.txt'
+    if grep -q FAIL "$src"; then echo "./$src:3: Undefined control sequence."; exit 12; fi
+    cp '\(pdf.path)' "$out/${src%.tex}.pdf"
+    echo "Output written on ${src%.tex}.pdf"
+    """
+    for name in (withLatexmk ? ["latexmk"] : []) + ["pdflatex", "lualatex", "xelatex"] {
+        let url = bin.appendingPathComponent(name)
+        try script.write(to: url, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+    return TeXLive(bin: bin)
+}

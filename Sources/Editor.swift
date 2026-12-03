@@ -18,6 +18,18 @@ final class LatexEditor: NSTextView {
         if event.clickCount >= 2 {onNavigateToPDF?(index)}
     }
     var sourceFontSize:CGFloat=13
+    var preferences=EditorPreferences()
+    func apply(_ value:EditorPreferences) {
+        let selection=selectedRanges
+        preferences=value;sourceFontSize=CGFloat(value.fontSize)
+        appearance=value.appearance;backgroundColor=value.background;insertionPointColor=value.foreground
+        font=value.font
+        highlight();selectedRanges=selection;needsDisplay=true
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        highlight();needsDisplay=true
+    }
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "s" {
             onSave?(); return
@@ -37,13 +49,14 @@ final class LatexEditor: NSTextView {
         guard let store = textStorage else { return }
         let all = NSRange(location: 0, length: store.length)
         store.beginEditing()
-        store.addAttributes([.foregroundColor: NSColor.labelColor,
-                             .font: NSFont.monospacedSystemFont(ofSize: sourceFontSize, weight: .regular)], range: all)
+        let paragraph=NSMutableParagraphStyle();paragraph.lineHeightMultiple=CGFloat(preferences.lineHeight)
+        let attrs:[NSAttributedString.Key:Any]=[.foregroundColor:preferences.foreground,.font:preferences.font,.paragraphStyle:paragraph]
+        store.addAttributes(attrs, range: all)
         let patterns: [(String, NSColor)] = [
-            (#"\\[a-zA-Z@]+\*?|\\[^a-zA-Z]"#, NSColor.systemBlue),
-            (#"\{[^{}\n]*\}"#, NSColor.systemBrown),
-            (#"\$[^$\n]*\$"#, NSColor.systemPurple),
-            (#"(?m)(?<!\\)%.*$"#, NSColor.secondaryLabelColor)
+            (#"\\[a-zA-Z@]+\*?|\\[^a-zA-Z]"#, preferences.syntax[0]),
+            (#"\{[^{}\n]*\}"#, preferences.syntax[1]),
+            (#"\$[^$\n]*\$"#, preferences.syntax[2]),
+            (#"(?m)(?<!\\)%.*$"#, preferences.syntax[3])
         ]
         for (pattern, color) in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
@@ -52,7 +65,7 @@ final class LatexEditor: NSTextView {
             }
         }
         store.endEditing()
-        typingAttributes=[.font:NSFont.monospacedSystemFont(ofSize:sourceFontSize,weight:.regular),.foregroundColor:NSColor.labelColor]
+        typingAttributes=attrs
     }
 }
 
@@ -98,8 +111,8 @@ final class LineRuler: NSView {
         return result
     }
     override func draw(_ rect: NSRect) {
-        NSColor.windowBackgroundColor.setFill();bounds.fill()
-        let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedDigitSystemFont(ofSize:11,weight:.regular),.foregroundColor:NSColor.secondaryLabelColor]
+        (editor as? LatexEditor)?.preferences.background.setFill();bounds.fill()
+        let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.monospacedDigitSystemFont(ofSize:min(14,CGFloat((editor as? LatexEditor)?.preferences.fontSize ?? 13)-2),weight:.regular),.foregroundColor:(editor as? LatexEditor)?.preferences.foreground ?? NSColor.secondaryLabelColor]
         for item in visibleLabels() {
             let label="\(item.number)" as NSString
             label.draw(at:NSPoint(x:ruleThickness-label.size(withAttributes:attrs).width-9,y:item.y),withAttributes:attrs)

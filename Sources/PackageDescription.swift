@@ -145,7 +145,7 @@ func describeAttributed(_ pieces: [DescriptionPiece], images: [String: NSImage],
         chip(shown, display)
         out.append(NSAttributedString(string: "\n", attributes: display))
         let attachment = NSTextAttachment(); attachment.image = image
-        attachment.bounds = NSRect(x: 0, y: font.descender, width: image.size.width, height: image.size.height)
+        attachment.bounds = NSRect(x: 0, y: font.descender, width: image.size.width * size / 13, height: image.size.height * size / 13)
         let result = NSMutableAttributedString(attachment: attachment)
         result.addAttributes(below, range: NSRange(location: 0, length: result.length))
         out.append(result)

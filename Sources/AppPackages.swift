@@ -9,20 +9,33 @@ extension AppController {
         let unknown=missingPackages.filter{!$0.available}.map{$0.name}
         var lines:[String]=[]
         if !installable.isEmpty {lines.append("This document needs \(installable.count == 1 ? "a package that isn't" : "packages that aren't") installed: \(installable.joined(separator:", ")).")}
-        if !unknown.isEmpty {lines.append("Not available in Workbench's compiler: \(unknown.joined(separator:", ")). Check the spelling.")}
+        if !unknown.isEmpty {lines.append("No package called \(unknown.joined(separator:", ")) exists. Check the spelling.")}
         installLabel.stringValue=lines.joined(separator:" ")
         installButton.title=installable.count > 1 ? "Install \(installable.count) Packages" : "Install"
         installButton.isHidden=installable.isEmpty
         installButton.isEnabled = !isBuilding && !isInstalling
         installBar.isHidden=missingPackages.isEmpty
     }
-    /// The only path that lets the compiler download: a click on Install.
+    /// The only path that lets the compiler download: a click on Install. Packages the bundle has
+    /// download during the next build; the others are installed from CTAN first.
     @objc func installMissingPackages() {
         guard missingPackages.contains(where:{$0.available}) else{return}
-        downloadNextBuild=true
-        requestBuild()
+        let offered=packages.offeredFiles()
+        let fromCTAN=missingPackages.filter{$0.available && (!offered.contains($0.file) || engine != .builtin)}.map{$0.file}
+        guard !fromCTAN.isEmpty else {downloadNextBuild=true;requestBuild();return}
+        installFiles(fromCTAN) { [weak self] _ in self?.downloadNextBuild=true;self?.requestBuild() }
+    }
+    /// Installs files one after another (the Install bar's list), then calls done with the last message.
+    func installFiles(_ files:[String],done:@escaping (String)->Void) {
+        var remaining=files,last=""
+        func next() {
+            guard !remaining.isEmpty else {done(last);return}
+            installPackage(file:remaining.removeFirst()) { _,message in last=message;next() }
+        }
+        next()
     }
     @objc func showPackageBrowser() {
+        symbolsBrowser?.view.isHidden=true
         if packageBrowser == nil {
             guard let catalog else {
                 status.stringValue="Package list unavailable: this copy of LaTeX Workbench is missing its catalog. Rebuild it with scripts/build.sh.";return
@@ -39,26 +52,31 @@ extension AppController {
         packageBrowser?.view.isHidden=true;updateActivityTabs()
         window.makeFirstResponder(editor)
     }
-    /// Installs one package or class for the Packages window's Install button.
-    func installPackage(file:String,done:@escaping (Bool,String)->Void) {
+    /// Installs one package or class, with what it needs (see PackageInstaller). progress gets
+    /// each step's status line; done gets whether it worked and the message to show.
+    func installPackage(file:String,progress:((String)->Void)? = nil,done:@escaping (Bool,String)->Void) {
         let name=(file as NSString).deletingPathExtension
         guard !isBuilding else {done(false,"A build is running. Try again when it finishes.");return}
         guard !isInstalling else {done(false,"Another package is installing. Try again in a moment.");return}
+        guard let catalog else {done(false,"This copy of Workbench is missing its package list. Rebuild it with scripts/build.sh.");return}
         isInstalling=true; status.stringValue="Installing \(name)…"
-        let inventory=packages!,engine=Compiler(binary:compiler.binary,cache:compiler.cache),scratch=support.appendingPathComponent("Installs")
+        let inventory=packages!
+        let installer=PackageInstaller(catalog:catalog,inventory:inventory,compiler:compiler.copy(),scratch:support.appendingPathComponent("Installs"))
+        installer.progress={ [weak self] line in DispatchQueue.main.async { self?.status.stringValue=line;progress?(line) } }
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let before=inventory.installedFiles()
-            let result=inventory.install(file:file,compiler:engine,scratch:scratch)
-            let added=inventory.installedFiles().subtracting(before)
+            let outcome=installer.install(file:file)
+            let cached=inventory.installedFiles().subtracting(before).subtracting(outcome.added.flatMap(\.files))
             DispatchQueue.main.async {
                 guard let self=self else{return}
                 self.isInstalling=false
-                if let catalog=self.catalog {self.ledger.record(newFiles:added,catalog:catalog)}
-                let message=result.installed ? "Installed \(name)." : "Could not install \(name). Check your internet connection and try again."
-                self.status.stringValue=message
-                done(result.installed,message)
+                for package in outcome.added {self.ledger.record(package:package.name,files:package.files)}
+                self.ledger.record(newFiles:cached,catalog:catalog)
+                self.engineNotes[file]=outcome.note
+                self.status.stringValue=outcome.message
+                done(outcome.ok,outcome.message)
                 // A document waiting on this package, or edits made meanwhile, rebuild now.
-                if self.buildAgain || (result.installed && self.missingPackages.contains{$0.file == file}) {self.requestBuild()}
+                if self.buildAgain || (outcome.ok && self.missingPackages.contains{$0.file == file}) {self.requestBuild()}
             }
         }
     }
@@ -66,8 +84,10 @@ extension AppController {
     /// they are listed, and can be uninstalled, on their own.
     func uninstallPackage(_ name:String)->String {
         guard !isBuilding,!isInstalling else {return "Wait for the current build or install to finish, then try again."}
-        guard let files=ledger.packages[name] else {return "\(name) came with Workbench, so it can't be uninstalled."}
-        packages.remove(files:files);ledger.remove(name)
+        guard ledger.contains(name) else {return "\(name) came with Workbench, so it can't be uninstalled."}
+        // Files another installed package also lists stay.
+        packages.remove(files:ledger.filesOnlyIn(name));ledger.remove(name)
+        engineNotes=engineNotes.filter{catalog?.owner(of:$0.key) != name}
         let message="Uninstalled \(name). Documents that load it will offer to install it again."
         status.stringValue=message
         return message

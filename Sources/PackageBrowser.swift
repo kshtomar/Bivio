@@ -1,7 +1,8 @@
 import AppKit
 
 /// Browse, search and install LaTeX packages, shown inside the main window in place of the
-/// editor and preview. Nothing is downloaded until Install is clicked.
+/// editor and preview. Nothing is downloaded until Install is clicked. Install brings the
+/// packages it needs along (see PackageInstaller).
 final class PackageBrowserController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     weak var app: AppController?
     let catalog: PackageCatalog
@@ -58,7 +59,7 @@ final class PackageBrowserController: NSObject, NSTableViewDataSource, NSTableVi
         super.init()
         split = makeSplit()
         let title = label("Packages", size: 14, weight: .semibold)
-        let note = label("Search, read about and install LaTeX packages. Nothing downloads until you click Install.", size: 11)
+        let note = label("Search, read about and install LaTeX packages.", size: 11)
         note.textColor = .secondaryLabelColor; note.lineBreakMode = .byTruncatingTail
         note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let header = inset(stack([title, note, flexibleSpace()], spacing: 10), top: 9, side: 16, bottom: 9)
@@ -237,8 +238,7 @@ final class PackageBrowserController: NSObject, NSTableViewDataSource, NSTableVi
         cell.configure(title: match.file ?? match.package.n,
                        bundle: match.file == nil ? nil : match.package.n,
                        caption: match.package.c,
-                       installed: status == .installed,
-                       unavailable: status == .notInCompiler)
+                       installed: status == .installed)
         return cell
     }
 
@@ -295,21 +295,24 @@ final class PackageBrowserController: NSObject, NSTableViewDataSource, NSTableVi
     }
 
     /// Shows the description at once, then adds compiled previews of its maths when ready.
+    func refreshReadingSize() {
+        guard let selected else{return};showDescription(selected.package)
+    }
     private func showDescription(_ p: CatalogPackage) {
         let pieces = describePieces(p.d.isEmpty ? p.c : p.d)
         let maths = Array(Set(pieces.compactMap(renderableSource)))
         if renderer == nil, let app {
-            renderer = SnippetRenderer(compiler: Compiler(binary: app.compiler.binary, cache: app.compiler.cache),
+            renderer = SnippetRenderer(compiler: app.compiler.copy(),
                                        scratch: app.support.appendingPathComponent("Previews"))
         }
-        descriptionText.show(describeAttributed(pieces, images: renderer?.cached(maths) ?? [:]))
+        descriptionText.show(describeAttributed(pieces, images: renderer?.cached(maths) ?? [:],size:app?.packageReadingSize ?? 13))
         guard let renderer, !maths.isEmpty, renderer.needsWork(maths) else { return }
         pendingPreviews += 1
         let name = p.n
         renderer.render(maths) { [weak self] images in
             guard let self else { return }
             self.pendingPreviews -= 1
-            if self.selected?.package.n == name { self.descriptionText.show(describeAttributed(pieces, images: images)) }
+            if self.selected?.package.n == name { self.descriptionText.show(describeAttributed(pieces, images: images,size:self.app?.packageReadingSize ?? 13)) }
         }
     }
 
@@ -332,24 +335,20 @@ final class PackageBrowserController: NSObject, NSTableViewDataSource, NSTableVi
         let removable = status == .installed && app.ledger.contains(package.n)
         let busy = app.isInstalling || app.isBuilding
         let use = isClass ? "\\documentclass{\(name)}" : "\\usepackage{\(name)}"
-        let symbol: String, tint: NSColor
-        switch status {
-        case .installed:
-            // The check beside the name says it; the import command is shown below.
-            symbol = ""; tint = .secondaryLabelColor
+        // Installed shows as the check beside the name and not installed as the Install button, so
+        // the status line is only for a package that needs a particular compiler.
+        if status == .installed, let note = app.engineNotes[file] {
+            statusIcon.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
+            statusIcon.contentTintColor = .secondaryLabelColor
+            statusLabel.stringValue = note
+            statusIcon.isHidden = false
+            statusLabel.superview?.isHidden = false
+        } else {
             statusLabel.stringValue = ""
-        case .notInstalled:
-            symbol = "arrow.down.circle"; tint = .secondaryLabelColor
-            statusLabel.stringValue = "Not installed. Install downloads it and the files it needs; nothing downloads before you click."
-        case .notInCompiler:
-            symbol = "exclamationmark.triangle.fill"; tint = .systemOrange
-            statusLabel.stringValue = "Not in Workbench's compiler. Its package set predates this package, so it can't be installed yet."
+            statusIcon.isHidden = true
+            statusLabel.superview?.isHidden = true
         }
-        statusIcon.image = symbol.isEmpty ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        statusIcon.isHidden = symbol.isEmpty
-        statusIcon.contentTintColor = tint
         titleCheck.isHidden = status != .installed
-        statusLabel.superview?.isHidden = status == .installed
         importCode.stringValue = " \(use) "
         installButton.isHidden = status != .notInstalled
         installButton.isEnabled = !busy
@@ -359,7 +358,7 @@ final class PackageBrowserController: NSObject, NSTableViewDataSource, NSTableVi
         uninstallButton.title = package.n == name ? "Uninstall" : "Uninstall \(package.n)"
         uninstallButton.toolTip = package.n == name ? nil : "\(name) is part of \(package.n); uninstalling removes the whole bundle you installed"
         addButton.isHidden = isClass
-        addButton.isEnabled = status == .installed || status == .notInstalled
+        addButton.isEnabled = true
         addButton.title = "Add to Document"
     }
 
@@ -369,8 +368,8 @@ final class PackageBrowserController: NSObject, NSTableViewDataSource, NSTableVi
         guard let file = selectedFile, let app else { return }
         installButton.isEnabled = false; addButton.isEnabled = false
         installButton.title = "Installing…"; spinner.startAnimation(nil)
-        showMessage("Downloading \((file as NSString).deletingPathExtension) and the files it needs…")
-        app.installPackage(file: file) { [weak self] ok, message in
+        showMessage("Installing \((file as NSString).deletingPathExtension)…")
+        app.installPackage(file: file, progress: { [weak self] line in self?.showMessage(line) }) { [weak self] ok, message in
             guard let self else { return }
             self.spinner.stopAnimation(nil)
             self.installed = app.packages.installedFiles()
@@ -440,14 +439,12 @@ final class PackageRow: NSTableCellView {
             for field in [bundle, caption] { field.textColor = selected ? .alternateSelectedControlTextColor.withAlphaComponent(0.8) : .secondaryLabelColor }
         }
     }
-    func configure(title: String, bundle: String?, caption: String, installed: Bool, unavailable: Bool) {
+    func configure(title: String, bundle: String?, caption: String, installed: Bool) {
         self.title.stringValue = title
         self.bundle.stringValue = bundle.map { "in \($0)" } ?? ""
         self.caption.stringValue = caption
         if installed {
             mark.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Installed"); mark.contentTintColor = .systemGreen
-        } else if unavailable {
-            mark.image = NSImage(systemSymbolName: "minus.circle", accessibilityDescription: "Not in Workbench's compiler"); mark.contentTintColor = .tertiaryLabelColor
         } else {
             mark.image = nil
         }

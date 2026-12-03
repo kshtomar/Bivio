@@ -6,7 +6,8 @@ extension AppController {
         // Icon only, centred in a square highlight; the name shows on hover.
         filesTab=ActivityTab(symbol:"doc.text",name:"Editor",tip:"Your files, source and PDF (⌘1)"){[weak self] in self?.showEditorTab()}
         packagesTab=ActivityTab(symbol:"shippingbox",name:"Packages",tip:"Browse, search and install LaTeX packages (⌘2)"){[weak self] in self?.showPackagesTab()}
-        let icons=stack([filesTab,packagesTab],vertical:true,spacing:6);icons.alignment = .centerX
+        symbolsTab=ActivityTab(symbol:"function",name:"Symbols",tip:"Draw a symbol to find its LaTeX command (⌘3)"){[weak self] in self?.showSymbolsTab()}
+        let icons=stack([filesTab,packagesTab,symbolsTab],vertical:true,spacing:6);icons.alignment = .centerX
         let line=NSBox();line.boxType = .separator
         let bar=NSView()
         for view in [icons,line] as [NSView] {bar.addSubview(view);view.translatesAutoresizingMaskIntoConstraints=false}
@@ -19,13 +20,13 @@ extension AppController {
     }
     var packagesShown:Bool {packageBrowser?.view.isHidden == false}
     func updateActivityTabs() {
-        for (tab,active) in [(filesTab!,!packagesShown),(packagesTab!,packagesShown)] {
+        for (tab,active) in [(filesTab!,!packagesShown && !symbolsShown),(packagesTab!,packagesShown),(symbolsTab!,symbolsShown)] {
             tab.contentTintColor=active ? .controlAccentColor : .secondaryLabelColor
             tab.isSelected=active
             tab.setAccessibilityValue(active ? "selected" : nil)
         }
     }
     /// Each option shows its own view; clicking the selected one leaves it as it is.
-    @objc func showEditorTab() {if packagesShown {hidePackageBrowser()}}
+    @objc func showEditorTab() {hideSymbolsBrowser();if packagesShown {hidePackageBrowser()};window.makeFirstResponder(editor)}
     @objc func showPackagesTab() {if !packagesShown {showPackageBrowser()}}
 }

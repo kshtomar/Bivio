@@ -1,0 +1,63 @@
+# Build and maintain LaTeX Workbench
+
+The app targets Apple Silicon macOS 14 or newer, using Swift/AppKit/PDFKit and the macOS Command Line Tools. Full Xcode is not required. Build on macOS with `swiftc`, `clang`, Python 3, Node.js and npm available. The Node dependency lockfile is in `MCP/`; it pins the official MCP SDK, Zod and esbuild. Python package dependencies are not needed for ordinary builds. Regenerating the vendored symbol database requires PyYAML; see `Vendor/Symbols/UPSTREAM.md`.
+
+## Build
+
+From this source folder:
+
+```sh
+npm --prefix MCP ci
+./scripts/build.sh
+```
+
+For a first build on a different Mac, provide the compiler and a compatible, populated Tectonic cache:
+
+```sh
+TECTONIC_BINARY=/absolute/path/to/tectonic \
+TECTONIC_CACHE_SEED=/absolute/path/to/TeXCache \
+./scripts/build.sh
+```
+
+On this Mac, the existing Codex runtime supplies the compiler bootstrap binary. If that path is absent, the script looks for `tectonic` on PATH. An explicitly provided `TECTONIC_BINARY` must be executable. The seed is copied only when the app resources do not already contain TeXCache; this Mac also has legacy build/temp seed fallbacks. The built app bundles its own compiler/cache and does not depend on Codex runtime paths at execution time. Build/installation does not fetch additional TeX packages: normal compilation stays offline, and package installation is an explicit app action.
+
+The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/LaTeX Workbench.app`. Current app version: 0.4.0; local plugin/MCP version: 0.2.0. This personal build is ad-hoc signed; it is not a notarized public distribution.
+
+## Test the affected behavior
+
+```sh
+./scripts/test-changed.sh --dry-run
+./scripts/test-changed.sh
+./scripts/test-changed.sh --only agent-bridge,editor-settings,shortcuts,package-reading,symbols,compiler
+```
+
+The default runner uses Git changes and the source-to-suite map in `tests/TestRegistry.swift`. Shared infrastructure changes select all suites; `--only` explicitly selects relevant suites. `--all` runs everything, including network package tests. Test selection is targeted, not a claim that every test runs after every edit. `--list-tests` on the built executable prints the map. Native window suites require access to the macOS graphics session and use isolated preferences, projects and Application Support folders. `agent-bridge` runs the real app plus official-SDK stdio client against a private scratch socket. Never run the integration script against a real user's project.
+
+Reports go under `tests/artifacts/runs/<time>/`. See `TESTING.md` for prior evidence and limits. A test runner rebuilds first; a single suite can also be launched directly using `--test <suite> <fresh-results-folder>` on the built executable. Use new result folders to preserve old evidence.
+
+## Install safely
+
+Quit the running app normally so its delegate saves source. Then:
+
+```sh
+./scripts/install.sh
+```
+
+The installer refuses while Workbench is running, copies the built bundle to `~/Applications/LaTeX Workbench.app`, removes extended attributes, signs it and verifies the installed signature. `WORKBENCH_INSTALL_PATH` can select another destination; the plugin/client expect the standard path unless configured otherwise. Open the updated installed copy and verify the current project and live source through MCP before claiming a successful update. No installer step edits or moves user projects.
+
+## Keep the agent integration in sync
+
+Canonical files are `Sources/AgentAPI.swift`, `Sources/AgentFeatures.swift`, `MCP/server.mjs`, `MCP/skills/latex-workbench/`, and `MCP/tests/`. `npm --prefix MCP run build` regenerates `MCP/dist/`, the marketplace server/client and bundled skill. It does not by itself update an already installed app, standalone skill, or plugin cache.
+
+After testing and installing the app, copy the canonical skill to `~/.codex/skills/latex-workbench/` and validate it with the skill-creator validator. Install/update the same marketplace identity through the supported CLI:
+
+```sh
+codex plugin marketplace add "$PWD/MCP/marketplace"
+codex plugin add latex-workbench@latex-workbench-local --json
+```
+
+Bump the plugin manifests' version when changing packaged behavior. Keep portable `plugin.json`/`mcp.json` and compatibility `.codex-plugin/plugin.json`/`.mcp.json` consistent. Let the CLI create the versioned cache; do not patch it manually. Verify the reported installed version, launch the actual installed plugin server, discover its tools, and make harmless calls against the installed app. Compare standalone and plugin skill copies with canonical source. Current chats may retain an older tool catalog; the skill's deterministic client can use the updated installed app immediately, while a fresh chat/plugin reload discovers new native tool names.
+
+## Feature completion checklist
+
+For a new user-facing feature, update its native implementation, matching MCP schemas/handlers where agent access is useful, the skill's non-obvious workflow instructions, relevant build/user documentation, and meaningful tests. Verify input bounds and stale source/settings/session conflicts for mutations. Preserve user source and preferences while installing. State any remaining UI-only behavior explicitly: package installation/uninstallation, moving files to Trash and arbitrary OS font installation remain UI-only and are not newly exposed by the current 34-tool API. Visual layout still requires screenshots/native inspection; API checks alone do not establish appearance.

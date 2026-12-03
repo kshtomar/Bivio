@@ -1,6 +1,6 @@
 {
   "name": "latex-workbench",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Agent tools for the local LaTeX Workbench macOS app.",
   "author": {
     "name": "Local Workbench project"
@@ -8,7 +8,7 @@
   "interface": {
     "displayName": "LaTeX Workbench",
     "shortDescription": "Control your local LaTeX app",
-    "longDescription": "Read and edit the live Workbench editor, compile and export PDFs, manage project files and navigate between source and PDF. Runs locally on this Mac.",
+    "longDescription": "Control the live local LaTeX editor, compile/export PDFs, manage project files and settings, customize shortcuts, browse packages and look up handwritten symbols offline.",
     "developerName": "Local Workbench project",
     "category": "Productivity",
     "capabilities": [],

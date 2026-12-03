@@ -1,3 +1,4 @@
+import {verifyRecentFeatures} from './features.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import assert from 'node:assert/strict';
@@ -26,13 +27,18 @@ const replace=async(file,before,after)=>{
 };
 try{
  await client.connect(transport);
- const listed=await client.listTools();assert.equal(listed.tools.length,23);
+ const listed=await client.listTools();assert.equal(listed.tools.length,34);
  for(const name of ['get_state','apply_edit','compile','export_pdf','rename_file','get_file_info','jump_to_pdf','jump_to_source'])assert.ok(listed.tools.some(t=>t.name===name));
  const resources=await client.listResources();assert.ok(resources.resources.some(r=>r.uri==='workbench://state'));
  await client.readResource({uri:'workbench://state'});
- record('official MCP SDK initialization, discovery of 23 tools and live-state resource');
+ record('official MCP SDK initialization, discovery of 34 tools and live-state resource');
  let state=await tool('get_state');assert.equal(state.project_path,project);session=state.session_id;
  await tool('set_options',{auto:false,offline:true});
+ assert.equal(state.engine,'builtin');assert.ok(state.engines.includes('builtin'));
+ if(!state.engines.includes('lualatex'))await tool('set_options',{engine:'lualatex'},'ENGINE_UNAVAILABLE');
+ assert.equal((await tool('set_options',{engine:'builtin'})).engine,'builtin');
+ record('compiler choice reported and set through set_options');
+ await verifyRecentFeatures(tool,record);
  const original=await tool('read_file',{path:'main.tex'});
  const newBuffer=await replace('main.tex','Pineapple alpha','Pineapple updated');
  assert.equal(newBuffer.dirty,true);
@@ -94,7 +100,7 @@ try{
 \def\forever{\forever}\forever
 \end{document}
 `}]});
- const pendingCompile=tool('compile');
+ const cancelStarted=Date.now();const pendingCompile=tool('compile');
  for(let i=0;i<30;i++){if((await tool('get_state')).building)break;await new Promise(r=>setTimeout(r,50));}
  await tool('cancel_build');const stopped=await pendingCompile;assert.equal(stopped.success,false);assert.equal(stopped.cancelled,true);assert.equal((await tool('get_state')).building,false);
  const loopRead=await tool('read_file',{path:'Renamed Main.tex'});

@@ -3,6 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="$PWD/build/LaTeX Workbench.app"
 RES="$APP/Contents/Resources"
+TECTONIC_BIN="${TECTONIC_BINARY:-/Users/kshitij.tomar/.cache/codex-runtimes/codex-primary-runtime/dependencies/native/tectonic/tectonic}"
+if [ ! -x "$TECTONIC_BIN" ] && [ -z "${TECTONIC_BINARY:-}" ]; then TECTONIC_BIN="$(command -v tectonic || true)"; fi
+if [ ! -x "$TECTONIC_BIN" ]; then echo "Set TECTONIC_BINARY to an executable Tectonic compiler." >&2; exit 1; fi
+if [ ! -d MCP/node_modules/@modelcontextprotocol/sdk ]; then echo "Run npm --prefix MCP ci before building." >&2; exit 1; fi
 mkdir -p "$APP/Contents/MacOS" "$RES/Examples/Welcome" "$RES/Examples/Assignment 4"
 export CLANG_MODULE_CACHE_PATH="$PWD/build/clang-cache-v3"
 swiftc -swift-version 5 -O -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift -o "$APP/Contents/MacOS/LaTeXWorkbench"
@@ -10,11 +14,14 @@ clang -O2 -mmacosx-version-min=14.0 -DSYNCTEX_STANDALONE -I Vendor/SyncTeX Vendo
 mkdir -p "$RES/Licenses"
 cp Vendor/TeXCatalog/catalog.json "$RES/PackageCatalog.json"
 cp Vendor/SyncTeX/LICENSE "$RES/Licenses/SyncTeX.txt"
+mkdir -p "$RES/Symbols"
+cp Vendor/Symbols/catalog.json Vendor/Symbols/templates.bin Vendor/Symbols/previews.png "$RES/Symbols/"
+cp Vendor/Symbols/ODbL-1.0.txt Vendor/Symbols/MIT-LICENSE-catalog.txt Vendor/Symbols/MIT-LICENSE-recognizer.txt Vendor/Symbols/UPSTREAM.md "$RES/Licenses/"
 npm --prefix MCP run build
 mkdir -p "$RES/MCP"
 cp MCP/dist/server.mjs MCP/dist/call.mjs "$RES/MCP/"
 cp MCP/marketplace/plugins/latex-workbench/server/run.sh "$RES/MCP/run.sh"
-cp /Users/kshitij.tomar/.cache/codex-runtimes/codex-primary-runtime/dependencies/native/tectonic/tectonic "$RES/tectonic"
+cp "$TECTONIC_BIN" "$RES/tectonic"
 if [ ! -d "$RES/TeXCache" ]; then
     SEED="${TECTONIC_CACHE_SEED:-$PWD/build/Folio.app/Contents/Resources/TeXCache}"
     if [ ! -d "$SEED" ]; then SEED=/private/tmp/assignment4-tectonic-cache; fi
@@ -33,8 +40,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>LaTeX Workbench</string>
 <key>CFBundleDisplayName</key><string>LaTeX Workbench</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>

@@ -27,12 +27,17 @@ struct TestSuite {
 let sharedTestFiles = ["Sources/main.swift", "tests/TestKit.swift", "tests/TestRegistry.swift", "scripts/build.sh", "scripts/test-changed.sh"]
 
 let testSuites: [TestSuite] = [
+    TestSuite(name:"shortcuts",file:"tests/ShortcutSettingsTests.swift",covers:["Sources/Shortcuts.swift","Sources/App.swift","Sources/CompilerMenu.swift"],kind:.window(runShortcutSettingsTests)),
+    TestSuite(name:"package-reading",file:"tests/ShortcutSettingsTests.swift",covers:["Sources/EditorSettings.swift","Sources/PackageBrowser.swift","Sources/PackageDescription.swift"],kind:.window(runPackageReadingTests)),
+    TestSuite(name:"editor-settings",file:"tests/EditorSettingsTests.swift",covers:["Sources/EditorSettings.swift","Sources/Editor.swift","Sources/CompilerMenu.swift"],kind:.window(runEditorSettingsTests)),
     TestSuite(name: "compiler", file: "tests/CompilerTests.swift",
               covers: ["Sources/Compiler.swift", "Examples/Assignment 4/"], kind: .headless(runCompilerTests)),
     TestSuite(name: "missing-packages", file: "tests/MissingPackagesTests.swift",
               covers: ["Sources/Packages.swift"], kind: .headless(runMissingPackageTests)),
     TestSuite(name: "package-catalog", file: "tests/PackageCatalogTests.swift",
               covers: ["Sources/PackageCatalog.swift", "Vendor/TeXCatalog/", "scripts/make_catalog.py"], kind: .headless(runPackageCatalogTests)),
+    TestSuite(name: "package-installer", file: "tests/PackageInstallerTests.swift",
+              covers: ["Sources/PackageInstaller.swift", "Sources/PackageCatalog.swift", "Sources/Packages.swift", "Vendor/TeXCatalog/"], kind: .headless(runPackageInstallerTests)),
     TestSuite(name: "package-descriptions", file: "tests/PackageDescriptionTests.swift",
               covers: ["Sources/PackageDescription.swift"], kind: .headless(runPackageDescriptionTests)),
     TestSuite(name: "synctex", file: "tests/SyncTeXTests.swift",
@@ -44,14 +49,18 @@ let testSuites: [TestSuite] = [
     TestSuite(name: "editor-ui", file: "tests/EditorUITests.swift",
               covers: ["Sources/App.swift", "Sources/Editor.swift", "Examples/Welcome/"], kind: .window(runEditorUITests)),
     TestSuite(name: "window-layout", file: "tests/WindowLayoutTests.swift",
-              covers: ["Sources/App.swift", "Sources/Layout.swift", "Sources/Editor.swift", "Sources/ActivityBar.swift"], kind: .window(runWindowLayoutTests)),
+              covers: ["Sources/App.swift", "Sources/Layout.swift", "Sources/Editor.swift", "Sources/ActivityBar.swift", "Sources/CompilerMenu.swift"], kind: .window(runWindowLayoutTests)),
+    TestSuite(name: "compiler-menu", file: "tests/CompilerMenuTests.swift",
+              covers: ["Sources/CompilerMenu.swift", "Sources/Compiler.swift", "Sources/App.swift"], kind: .window(runCompilerMenuTests)),
     TestSuite(name: "install-bar", file: "tests/InstallBarTests.swift",
-              covers: ["Sources/AppPackages.swift", "Sources/Packages.swift"], kind: .window(runInstallBarTests)),
+              covers: ["Sources/AppPackages.swift", "Sources/Packages.swift", "Sources/PackageInstaller.swift"], kind: .window(runInstallBarTests)),
     TestSuite(name: "package-browser", file: "tests/PackageBrowserTests.swift",
               covers: ["Sources/PackageBrowser.swift", "Sources/PackageDescription.swift", "Sources/PackageCatalog.swift",
-                       "Sources/AppPackages.swift", "Sources/ActivityBar.swift", "Vendor/TeXCatalog/"], kind: .window(runPackageBrowserTests)),
+                       "Sources/AppPackages.swift", "Sources/ActivityBar.swift", "Sources/PackageInstaller.swift", "Vendor/TeXCatalog/"], kind: .window(runPackageBrowserTests)),
+    TestSuite(name: "symbols", file: "tests/SymbolTests.swift", covers: ["Sources/SymbolLibrary.swift", "Sources/AppSymbols.swift", "Vendor/Symbols/", "scripts/make_symbols.py"], kind: .headless(runSymbolLibraryTests)),
+    TestSuite(name: "symbols-ui", file: "tests/SymbolTests.swift", covers: ["Sources/SymbolsBrowser.swift", "Sources/AppSymbols.swift", "Sources/ActivityBar.swift"], kind: .window(runSymbolsUITests)),
     TestSuite(name: "agent-bridge", file: "tests/AgentBridgeTests.swift",
-              covers: ["Sources/AgentAPI.swift", "Sources/AgentBridge.swift", "MCP/"], kind: .bridge(startAgentBridgeFixture)),
+              covers: ["Sources/AgentAPI.swift", "Sources/AgentFeatures.swift", "Sources/AgentBridge.swift", "MCP/"], kind: .bridge(startAgentBridgeFixture)),
 ]
 
 /// Handles --list-tests and --test <name> <folder>. Headless suites run and exit here; window

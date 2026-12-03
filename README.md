@@ -14,9 +14,13 @@ Open `~/Applications/LaTeX Workbench.app` in Finder, or search for LaTeX Workben
 
 ## Edit, preview, and export
 
-Edits save after 0.8 seconds without typing. With **Auto** checked, saving triggers compilation and updates the PDF. Files changed by another editor or by an assistant are also detected and rebuilt. **⌘B** compiles manually; **⌘S** saves. **⌘F** opens native search. The **Insert** menu provides common LaTeX structures.
+Edits save after 0.8 seconds without typing. With **Auto** checked, saving triggers compilation and updates the PDF. Files changed by another editor or by an assistant are also detected and rebuilt. **⌘Enter** compiles manually; **⌘S** saves. **⌘F** opens native search. The **Insert** menu provides common LaTeX structures.
 
 Compiling only ever uses packages that are already installed; nothing is downloaded on its own. When a build needs packages that aren't installed, a bar above the PDF lists all of them (the app reads every `\documentclass`, `\usepackage` and `\RequirePackage` in the project, so you see the whole list at once) and flags names the compiler doesn't offer, which are usually misspellings. Click **Install** to download them and recompile. The included welcome project and assignment compile from the packages that ship with the app. There is no Offline switch any more: builds never go online, and installing only happens when you click Install. No source-upload service is used; compilation runs locally.
+
+**Packages** (the box icon on the left) lists every LaTeX package in TeX Live. Install fetches one together with the packages it needs. Packages the built-in compiler's package set has come from there; the others (about a thousand, mostly newer ones) come from CTAN's TeX Live archive into `~/Library/Application Support/LaTeX Workbench/Packages`. Dependencies are the ones TeX Live lists plus any the package turns out to load, found by loading it in a test document. If a package still won't load, Install takes it out again and says why, for example that it needs a newer LaTeX than the built-in compiler has.
+
+**LaTeX Workbench → Settings… (⌘,)** contains **Compiler**, which picks the TeX engine for the project: **XeLaTeX (built-in)**, which ships with the app, or **pdfLaTeX**, **LuaLaTeX** and **XeLaTeX (TeX Live)** from a TeX Live installation on this Mac (MacTeX, `/usr/local/texlive`, Homebrew or `PATH`). Without TeX Live those three are shown but off, with a link to get MacTeX; the menu looks again each time it opens. The choice is saved in the project's `.folio/project.json`. TeX Live engines run through `latexmk` when it is there, with SyncTeX and without shell escape, and also see the packages installed through Workbench (after TeX Live's own).
 
 A failed build keeps the previous successful PDF. Open **Build log** to read compiler output, then click an error location to jump to its source. **Stop** cancels the active build. Runaway builds time out after 120 seconds. Use **Fit**, **+**, and **−** for PDF zoom; **⌘E** or **Export PDF** saves `main.pdf` beside `main.tex` (using the actual main-document filename). It compiles pending edits first, even when Auto is off. The exported PDF appears immediately in the Files sidebar and remains listed when you reopen the project. Click a PDF in Files to show it in the preview pane, in the same window, while your source stays in the editor; **Back to Document PDF** returns to the compiled PDF. File → Reveal Exported PDF in Finder locates it.
 
@@ -45,7 +49,7 @@ The UI test project is disposable test material, but any edits you have made the
 
 This prototype targets Apple Silicon Macs with macOS 14 or newer. It uses Swift, AppKit, and PDFKit. The existing Command Line Tools on this Mac can build it; the full Xcode app is not required by this build script.
 
-Run `./scripts/build.sh` in this folder. The bootstrap script copies Tectonic from this Mac's existing runtime. It reuses an existing package seed; `TECTONIC_CACHE_SEED` can select another cache. Example projects are self-contained under `Examples/`. To bootstrap on another Mac, replace those two source paths with a Tectonic binary and its package cache. The installed app itself does not depend on Codex's runtime or those bootstrap paths.
+See [BUILDING.md](BUILDING.md) for dependencies, building, safe installation, MCP/skill updates and the test workflow. Run `./scripts/build.sh` in this folder. The bootstrap script copies Tectonic from this Mac's existing runtime. It reuses an existing package seed; `TECTONIC_CACHE_SEED` can select another cache. Example projects are self-contained under `Examples/`. To bootstrap on another Mac, replace those two source paths with a Tectonic binary and its package cache. The installed app itself does not depend on Codex's runtime or those bootstrap paths.
 
 `build/LaTeX Workbench.app` is the build output. Signing is staged in a temporary directory to avoid cloud-folder metadata races; the installed copy in `~/Applications` is separately signed and verified. This personal build is ad-hoc signed, not Apple-notarized for distribution.
 
@@ -69,7 +73,7 @@ The assignment handout remains in Downloads. The report, MATLAB files, figure/lo
 
 ## Browsing packages
 
-A narrow bar down the left edge of the window has two icons: **Editor** (a page: files, source and PDF; selected when the app opens) and **Packages** (a box: the package browser). Hover over an icon to see its name. One click switches between them, all in the same window; File → Editor (⌘1) and File → Packages (⌘2) do the same. Search by name or by what a package does (for example `coloured boxes` or `longtable`, which is found inside the `tools` bundle), filter by topic, or show only installed packages. Each package shows its summary, whether it is installed, version, license, topics, the packages it needs, and its description.
+A narrow bar down the left edge of the window has three icons: **Editor** (a page: files, source and PDF; selected when the app opens) **Packages** (a box: the package browser), and **Symbols** (a function symbol: handwriting lookup). Hover over an icon to see its name. One click switches between them, all in the same window; File → Editor (⌘1) and File → Packages (⌘2) do the same. Search by name or by what a package does (for example `coloured boxes` or `longtable`, which is found inside the `tools` bundle), filter by topic, or show only installed packages. Each package shows its summary, whether it is installed, version, license, topics, the packages it needs, and its description.
 
 - **Install** downloads that one package and the files it needs. It is the only way the browser downloads anything.
 - **Uninstall** appears for packages you installed (with Install here or in the Install bar). It removes that package's files; packages it pulled in are listed separately and can be uninstalled on their own. Packages that ship with Workbench can't be uninstalled, so basic documents always compile. A green check beside a package's name means it is installed.
@@ -78,7 +82,7 @@ A narrow bar down the left edge of the window has two icons: **Editor** (a page:
 - **Add to Document** inserts `\usepackage{…}` after the open document's last `\usepackage` line (⌘Z undoes it) and refuses duplicates.
 - **View on CTAN** opens the package's ctan.org page in your web browser.
 
-The list comes from TeX Live's package database (3,950 LaTeX packages and classes, 2.2 MB); see `Vendor/TeXCatalog/UPSTREAM.md`. 2,905 of them are in Workbench's compiler; the others are newer and are marked as not installable yet.
+The list comes from TeX Live's package database (3,950 LaTeX packages and classes, 2.2 MB); see `Vendor/TeXCatalog/UPSTREAM.md`. 2,905 of them are in Workbench's compiler; the others are newer and use the CTAN installation path when compatible with the selected compiler.
 
 ## Packages and images
 
@@ -93,3 +97,32 @@ Place images in your document folder, for example `images/plot.png`, and use:
 ```
 
 PNG and PDF figures have been compiled and their embedded image/form objects verified. PNG, JPG and JPEG images appear in Files with image icons, including files in subfolders. Newly added images are detected automatically. Click an image to show it in the preview pane without replacing the source editor; right-click for Rename, File Info, Duplicate and other file actions.
+
+
+## Agent access and Codex skill
+
+Workbench has a local MCP interface with 34 tools for the live editor, source files, builds, exports, file actions and SyncTeX navigation. The Codex skill is installed as `$latex-workbench`, and the local plugin is `latex-workbench@latex-workbench-local`. Start with `get_state`; edits use the live buffer's hash and project session ID. See [MCP/README.md](MCP/README.md) for setup, tool behavior, connection details and limits. The skill includes a deterministic MCP client fallback when a chat has not loaded the native plugin tools. Screenshots are still used for visual UI review.
+
+## Draw a symbol
+
+Choose **Symbols** in the left activity bar or press **⌘3**. Draw one symbol with the mouse or trackpad; the app ranks nearby shapes and shows their LaTeX commands and required packages. You can also search by command or package name. Undo Stroke and Clear let you adjust the drawing. Recognition runs entirely offline using the Detexify catalog and handwriting examples.
+
+Choose a result, then **Insert** to replace the selection you had when you opened Symbols. Automatic mode adds inline math delimiters when a math command is inserted into ordinary text, and uses the command directly inside existing math. Command only and Inline math provide explicit alternatives. Insertion supports Undo. If the document changes while Symbols is open, return to the editor and choose the insertion position again. **Copy Command** and **Copy Package Lines** are available; package lines are not added or installed automatically.
+
+The catalog contains 1,098 symbols, with handwriting examples for 1,072. Matches are approximate alternatives, not probability estimates. The MIT code/catalog licenses, ODbL handwriting-data license, pinned upstream sources and regeneration details are recorded in `Vendor/Symbols/UPSTREAM.md` and included in the app's licenses.
+
+## Editor appearance
+
+Open **LaTeX Workbench → Settings… (⌘,)** to choose an installed monospace font, text size (10–32 pt), System/Light/Dark/Solarized color scheme, and line spacing. A sample previews each change, and the source editor updates immediately. These preferences are saved across projects and app restarts. Reset Editor Appearance restores the defaults. Editor appearance does not alter your LaTeX source or the PDF typography.
+
+Settings also includes **Default compiler** (initially the bundled XeLaTeX) for new projects, and **Project compiler** for the current project. Existing projects retain their own compiler. If the default requires a TeX Live installation that is absent on this Mac, new projects use the bundled compiler.
+
+## Keyboard shortcuts
+
+Settings now groups Compilation, Editor and Shortcuts into separate panes. Shortcuts starts with Overleaf’s documented Mac defaults: **⌘B** bold (`\textbf`), **⌘I** italic (`\textit`), **⌘/** toggle comments on selected lines, and **⌘Enter** compile. **⌘S** remains the native Save command. The Insert menu shows current assignments and also offers section, equation, figure, list, table, inline math, fraction and reference snippets. These extra snippets start unassigned because they have no common default in the referenced shortcut list.
+
+To customize, click a shortcut and press a Command or Control combination. Escape cancels; Delete clears an assignment. Reserved and duplicate combinations are rejected. Restore Default Shortcuts resets assignments. Formatting preserves selected text and supports Undo. Source insertion shortcuts are enabled while the source editor has focus.
+
+Reference: https://docs.overleaf.com/navigating-in-the-editor/keyboard-shortcuts
+
+**Settings → Editor → Package reading size** separately controls package descriptions and their code/math examples (10–32 pt). It updates the current description immediately and stays saved across launches, independently of the source editor font size.

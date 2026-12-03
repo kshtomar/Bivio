@@ -86,6 +86,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var lastBuildResult: BuildResult?
     var compiler: Compiler!
     var packages: PackageInventory!
+    /// The project's TeX engine, kept in .folio/project.json. Built-in unless the user picks a TeX Live one.
+    var engine: TeXEngine = .builtin
+    /// TeX Live on this Mac, if any; looked for at launch and each time the Compiler menu opens.
+    var texLive: TeXLive?
+    let enginePopup = NSPopUpButton()
+    let defaultEnginePopup = NSPopUpButton()
+    var settingsWindow: NSWindow?
+    var editorSettings: EditorSettingsController?
+    let settingsTabs=NSTabView()
+    var shortcutSettings:ShortcutSettingsController?
+    /// Packages that installed but load only with a TeX Live engine: file → note shown in the Packages view.
+    lazy var engineNotes: [String: String] = prefs.dictionary(forKey:"engineNotes") as? [String:String] ?? [:] {
+        didSet {prefs.set(engineNotes,forKey:"engineNotes")}
+    }
     /// Packages the last failed build needs but that are not installed. Shown in the Install bar.
     var missingPackages: [MissingPackage] = []
     /// Set only by the Install button: the next build may download packages.
@@ -102,6 +116,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     let headerHeight: CGFloat = 48
     var filesTab: ActivityTab!
     var packagesTab: ActivityTab!
+    var symbolsTab: ActivityTab!
+    var symbolsBrowser:SymbolsBrowserController?
+    lazy var symbolLibrary:SymbolLibrary? = Bundle.main.resourceURL.flatMap{try? SymbolLibrary(folder:$0.appendingPathComponent("Symbols"))}
     /// A project PDF or image shown in the preview pane in place of the compiled PDF.
     var viewingFile: URL?
     var viewingBar: NSView!
@@ -122,6 +139,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         return fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LaTeX Workbench")
     }
     var projectManifest: URL? { project?.appendingPathComponent(".folio/project.json") }
+    /// Packages installed from CTAN, flat in one folder every engine searches.
+    var packageFolder: URL { support.appendingPathComponent("Packages") }
+    func makeCompiler() {
+        compiler = Compiler(binary:Bundle.main.resourceURL!.appendingPathComponent("tectonic"),cache:support.appendingPathComponent("TeXCache"),packageFolder:packageFolder,texLive:texLive)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -132,14 +154,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                     try fm.copyItem(at:seed,to:cache)
                 }
             }
-            compiler = Compiler(binary:Bundle.main.resourceURL!.appendingPathComponent("tectonic"),cache:cache)
-            packages = PackageInventory(cache:cache)
+            texLive = TeXLive.find()
+            makeCompiler()
+            packages = PackageInventory(cache:cache,packageFolder:packageFolder)
             if AppController.testRoot == nil,let previous=UserDefaults(suiteName:"local.folio.editor") {
                 for key in ["lastProject","auto"] where prefs.object(forKey:key) == nil {
                     if let value=previous.object(forKey:key) {prefs.set(value,forKey:key)}
                 }
             }
-            setupMenu(); setupWindow()
+            setupMenu(); setupWindow(); applyEditorPreferences();refreshShortcutMenus()
             auto.state = prefs.object(forKey:"auto") == nil || prefs.bool(forKey:"auto") ? .on : .off
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of:"--project"), args.count > i+1 {
@@ -163,13 +186,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let appItem = NSMenuItem(); menu.addItem(appItem)
         let appMenu = NSMenu(title:"LaTeX Workbench"); appItem.submenu = appMenu
         addMenu(appMenu,"About LaTeX Workbench",#selector(about),"")
+        appMenu.addItem(.separator()); addMenu(appMenu,"Settings…",#selector(showSettings),",")
         appMenu.addItem(.separator()); addMenu(appMenu,"Quit LaTeX Workbench",#selector(quit),"q")
         let file = NSMenu(title:"File"); let fi = NSMenuItem(); fi.title="File"; fi.submenu=file; menu.addItem(fi)
         addMenu(file,"New Project…",#selector(newProject),"n")
         addMenu(file,"Open Project or TeX File…",#selector(openPanel),"o")
         addMenu(file,"New File…",#selector(newFile),"",shift:false)
         addMenu(file,"Save",#selector(saveAction),"s")
-        file.addItem(.separator()); addMenu(file,"Editor",#selector(showEditorTab),"1"); addMenu(file,"Packages",#selector(showPackagesTab),"2")
+        file.addItem(.separator()); addMenu(file,"Editor",#selector(showEditorTab),"1"); addMenu(file,"Packages",#selector(showPackagesTab),"2");addMenu(file,"Symbols",#selector(showSymbolsTab),"3")
         file.addItem(.separator()); addMenu(file,"Export PDF…",#selector(exportPDF),"e")
         addMenu(file,"Reveal Project in Finder",#selector(revealProject),"")
         addMenu(file,"Reveal Exported PDF in Finder",#selector(revealExport),"")
@@ -184,14 +208,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let find=NSMenuItem(title:"Find…",action:#selector(NSTextView.performFindPanelAction(_:)),keyEquivalent:"f")
         find.tag=NSTextFinder.Action.showFindInterface.rawValue; edit.addItem(find)
         let build=NSMenu(title:"Build"); let bi=NSMenuItem(); bi.title="Build"; bi.submenu=build; menu.addItem(bi)
-        addMenu(build,"Recompile",#selector(compileAction),"b"); addMenu(build,"Stop Compilation",#selector(cancelBuild),".")
+        addMenu(build,"Recompile",#selector(compileAction),"\r");build.items.last?.representedObject="compile"; addMenu(build,"Stop Compilation",#selector(cancelBuild),".")
         addMenu(build,"Show / Hide Build Log",#selector(toggleLog),"l")
         let navigation=NSMenu(title:"Navigate");let ni=NSMenuItem();ni.title="Navigate";ni.submenu=navigation;menu.addItem(ni)
         addMenu(navigation,"Show Cursor in PDF",#selector(showCursorInPDF),"j")
         addMenu(navigation,"Show PDF Selection in Source",#selector(showPDFSelectionInSource),"J")
         let insert=NSMenu(title:"Insert"); let ii=NSMenuItem(); ii.title="Insert"; ii.submenu=insert; menu.addItem(ii)
-        for (index,title) in ["Section","Equation","Figure","Itemized List","Table"].enumerated() {
-            let item=NSMenuItem(title:title,action:#selector(insertSnippet(_:)),keyEquivalent:""); item.target=self; item.tag=index; insert.addItem(item)
+        for shortcut in LatexShortcut.all where shortcut.id != "compile" {
+            let item=NSMenuItem(title:shortcut.title,action:#selector(insertLatexCommand(_:)),keyEquivalent:"")
+            item.target=self;item.representedObject=shortcut.id;insert.addItem(item)
         }
         let help=NSMenu(title:"Help"); let hi=NSMenuItem(); hi.title="Help"; hi.submenu=help; menu.addItem(hi)
         addMenu(help,"LaTeX Workbench Quick Start",#selector(showHelp),"?")
@@ -300,12 +325,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func makePreview() -> NSView {
         buildButton=button("Recompile",self,#selector(compileAction)); buildButton.bezelColor=accent
-        buildButton.keyEquivalent="b"; buildButton.keyEquivalentModifierMask=[.command]
+        buildButton.keyEquivalent=""; buildButton.keyEquivalentModifierMask=[.command]
         buildButton.image=NSImage(systemSymbolName:"play.fill",accessibilityDescription:nil); buildButton.imagePosition = .imageLeading
         auto.target=self; auto.action=#selector(autoChanged); auto.toolTip="Save automatically and recompile after a short pause"
         cancelButton=button("Stop",self,#selector(cancelBuild)); cancelButton.isHidden=true
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped=false
-        let buildbar=inset(stack([buildButton,auto,flexibleSpace(),progress,cancelButton],spacing:6),top:9,side:12,bottom:9)
+        enginePopup.target=self; enginePopup.action=#selector(engineChosen(_:)); enginePopup.autoenablesItems=false
+        enginePopup.toolTip="Compiler: the TeX engine this project builds with"
+        enginePopup.setAccessibilityLabel("Compiler")
+        enginePopup.menu?.delegate=self
+        enginePopup.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        // Fixed width: a popup otherwise grows to its widest item (the TeX Live location line).
+        enginePopup.widthAnchor.constraint(equalToConstant:168).isActive=true
+        fillEngineMenu()
+        let row=stack([buildButton,auto,flexibleSpace(),progress,cancelButton],spacing:8)
+        let buildbar=inset(row,top:9,side:12,bottom:9)
         buildbar.heightAnchor.constraint(equalToConstant:headerHeight).isActive=true
         pdf.autoScales=true; pdf.displayMode = .singlePageContinuous; pdf.displayDirection = .vertical
         pdf.backgroundColor = .underPageBackgroundColor
@@ -438,6 +472,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         files=sourceFiles(project!)
         let manifest=projectManifest.flatMap{try? Data(contentsOf:$0)}.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:String]}
         let savedMain=manifest?["main"].map{project!.appendingPathComponent($0)}
+        engine=manifest?["engine"].flatMap(TeXEngine.init(rawValue:)) ?? (manifest == nil ? availableDefaultEngine : .builtin); fillEngineMenu()
         main = !isDir.boolValue && url.pathExtension == "tex" ? url :
             (savedMain.flatMap{fm.fileExists(atPath:$0.path) ? $0 : nil} ?? files.first{ (try? String(contentsOf:$0,encoding:.utf8))?.contains("\\documentclass") == true && $0.pathExtension == "tex" } ?? files.first{$0.pathExtension == "tex"})
         current=nil;dirty=false;loadedText="";lastBuildResult=nil;issueList=[];savedLog="";lastCompiledRevision = -1;pendingForward=nil;syncRequest=UUID();pendingExport=false;exportedPDF=nil;lastGoodPDF=nil;exportButton?.isEnabled=false;pdf.document=nil;viewingFile=nil;viewingBar?.isHidden=true;updatePage()
@@ -550,7 +585,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     func storeManifest() {
         guard let url=projectManifest,let main=main else{return}
         do {try fm.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
-            try JSONSerialization.data(withJSONObject:["main":relative(main)],options:.prettyPrinted).write(to:url,options:.atomic)
+            var settings=["main":relative(main)]
+            settings["engine"]=engine.rawValue
+            try JSONSerialization.data(withJSONObject:settings,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
         } catch {status.stringValue="Could not save project settings: \(error.localizedDescription)"}
     }
     func pollFiles() {
@@ -569,6 +606,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         guard saveCurrent(),let main=main,let project=project else{return}
         if isBuilding || isInstalling {buildAgain=true; return}
         isBuilding=true; buildAgain=false; let token=session; let buildRevision=revision
+        packageBrowser?.updateStatus()   // Install and Uninstall wait while a build runs
         buildButton.title="Compiling…"; buildButton.isEnabled=false; cancelButton.isHidden=false; progress.startAnimation(nil)
         status.stringValue="Compiling \(relative(main))…"
         let output=project.appendingPathComponent(".folio/builds/\(UUID().uuidString)")
@@ -576,16 +614,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let installing=missingPackages.filter{$0.available}.map{$0.name}
         if allowDownloads {status.stringValue="Installing \(installing.joined(separator:", "))…"}
         installButton.isEnabled=false
-        let engine=compiler!,inventory=packages!,projectFiles=files;engine.prepareForBuild()
+        let builder=compiler!,inventory=packages!,projectFiles=files,texEngine=engine,catalog=catalog;builder.prepareForBuild()
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let before=allowDownloads ? inventory.installedFiles() : []
-            let result=engine.build(main:main,output:output,allowDownloads:allowDownloads)
+            let result=builder.build(main:main,output:output,allowDownloads:allowDownloads,engine:texEngine)
             let added=allowDownloads ? inventory.installedFiles().subtracting(before) : []
             // Only a failed build can be missing something; a successful one loaded everything it asked for.
-            let missing=result.success || result.cancelled ? [] : inventory.missing(projectFiles:projectFiles,log:result.log)
+            let missing=result.success || result.cancelled ? [] : inventory.missing(projectFiles:projectFiles,log:result.log,fromLogOnly:texEngine != .builtin,onCTAN:{catalog?.owner(of:$0) != nil})
             DispatchQueue.main.async {
                 guard let self=self else{return}
                 self.isBuilding=false; self.buildButton.title="Recompile"; self.buildButton.isEnabled=true
+                self.packageBrowser?.updateStatus()
                 self.cancelButton.isHidden=true; self.progress.stopAnimation(nil)
                 if !added.isEmpty,let catalog=self.catalog {self.ledger.record(newFiles:added,catalog:catalog)}
                 if token == self.session {
@@ -758,12 +797,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     @objc func snippetPopup(_ sender:NSPopUpButton){let n=sender.indexOfSelectedItem-1;sender.selectItem(at:0);if n>=0{insertSnippetIndex(n)}}
     @objc func insertSnippet(_ sender:NSMenuItem){insertSnippetIndex(sender.tag)}
     func insertSnippetIndex(_ index:Int) {
-        let snippets=["\\section{Section title}\n", "\\begin{equation}\n    E = mc^2\n\\end{equation}\n",
-            "\\begin{figure}[htbp]\n    \\centering\n    % \\includegraphics[width=0.8\\linewidth]{figure.pdf}\n    \\caption{Your caption}\n\\end{figure}\n",
-            "\\begin{itemize}\n    \\item First item\n    \\item Second item\n\\end{itemize}\n",
-            "\\begin{tabular}{ll}\n    Heading & Value \\\\\n    First & 1 \\\\\n\\end{tabular}\n"]
-        guard index>=0,index<snippets.count else{return};window.makeFirstResponder(editor);editor.insertText(snippets[index],replacementRange:editor.selectedRange())
+        let ids=["section","equation","figure","list","table"]
+        guard ids.indices.contains(index) else{return};performLatexCommand(ids[index])
     }
+
     func openExample(_ name:String) {
         guard saveCurrent() else{return}
         let dest=support.appendingPathComponent("Projects/\(name)")
@@ -777,8 +814,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func welcomeExample(){openExample("Welcome")}
     @objc func assignmentExample(){openExample("Assignment 4")}
-    @objc func showHelp(){alert("LaTeX Workbench Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘B recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Assignment 4 Test Copy opens an independent copy of your report. Originals stay untouched. A previous file version is kept in .folio/backups inside each project.")}
-    @objc func about(){alert("LaTeX Workbench", "A free native macOS test app.\nEditor + local Tectonic compiler + native PDF preview.\n\nNo account, subscription, or web server. Packages not yet cached may need a download.\n\nPersonal test build, version 0.2.")}
+    @objc func showHelp(){alert("LaTeX Workbench Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Auto rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Choose the main document at the bottom left. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Assignment 4 Test Copy opens an independent copy of your report. Originals stay untouched. A previous file version is kept in .folio/backups inside each project.")}
+    @objc func about(){
+        let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
+        alert("LaTeX Workbench", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")
+    }
     @objc func quit(){NSApp.terminate(nil)}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
         guard saveCurrent() else{return .terminateCancel};compiler?.cancel();return .terminateNow

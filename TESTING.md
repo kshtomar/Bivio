@@ -8,17 +8,19 @@ Each test suite lives in its own file in `tests/` and covers specific source fil
 
 | Suite | Kind | Covers |
 |---|---|---|
-| compiler | headless | `Sources/Compiler.swift`, `Examples/Assignment 4/` |
+| compiler | headless | `Sources/Compiler.swift`, `Examples/Assignment 4/` (also the package folder and the TeX Live engines, with a stand-in TeX Live) |
 | missing-packages | headless (network) | `Sources/Packages.swift` |
 | package-catalog | headless (network) | `Sources/PackageCatalog.swift`, `Vendor/TeXCatalog/`, `scripts/make_catalog.py` |
+| package-installer | headless (network) | `Sources/PackageInstaller.swift`, `Sources/PackageCatalog.swift`, `Sources/Packages.swift`, `Vendor/TeXCatalog/` |
 | package-descriptions | headless | `Sources/PackageDescription.swift` |
 | synctex | headless | `Sources/SyncTeX.swift`, `Vendor/SyncTeX/` |
 | synctex-ui | window | `Sources/SyncTeX.swift`, `Sources/Editor.swift` |
 | file-actions | window | `Sources/FileActions.swift` |
 | editor-ui | window | `Sources/App.swift`, `Sources/Editor.swift`, `Examples/Welcome/` |
-| window-layout | window | `Sources/App.swift`, `Sources/Layout.swift`, `Sources/Editor.swift`, `Sources/ActivityBar.swift` |
-| install-bar | window | `Sources/AppPackages.swift`, `Sources/Packages.swift` |
-| package-browser | window | `Sources/PackageBrowser.swift`, `PackageDescription.swift`, `PackageCatalog.swift`, `AppPackages.swift`, `ActivityBar.swift` |
+| window-layout | window | `Sources/App.swift`, `Sources/Layout.swift`, `Sources/Editor.swift`, `Sources/ActivityBar.swift`, `Sources/CompilerMenu.swift` |
+| compiler-menu | window | `Sources/CompilerMenu.swift`, `Sources/Compiler.swift`, `Sources/App.swift` |
+| install-bar | window | `Sources/AppPackages.swift`, `Sources/Packages.swift`, `Sources/PackageInstaller.swift` |
+| package-browser | window (network) | `Sources/PackageBrowser.swift`, `PackageDescription.swift`, `PackageCatalog.swift`, `AppPackages.swift`, `ActivityBar.swift`, `PackageInstaller.swift` |
 | agent-bridge | bridge (node) | `Sources/AgentAPI.swift`, `Sources/AgentBridge.swift`, `MCP/` |
 
 Changes to `Sources/main.swift`, `tests/TestKit.swift`, `tests/TestRegistry.swift`, `scripts/build.sh` or `scripts/test-changed.sh` run every suite, as does a change to app code that no suite claims.
@@ -172,3 +174,30 @@ Builds always pass `--only-cached` to Tectonic; only the Install button allows a
 ## Centred examples in descriptions
 
 `tests/artifacts/centred-examples/layout.txt` (129 PASS): 12many's two maths examples are centred code with the typeset result centred beneath, with no arrow; pdfmarginpar and tblnotes keep code-only commands inline in their sentences. `--package-image-test` checks the exact text layout (code line, result line, sentence carries on; inline chip for `\usepackage{x}`). Screenshots: `packages-12many.png`, `packages-tblnotes.png`.
+
+
+## Local MCP and Codex skill
+
+Final evidence is in `tests/artifacts/mcp-final/`. `integration.json` records a real official-SDK client talking to the running review app through stdio and its private Unix socket. It verifies all 23 advertised tools, live unsaved reads, hash/range/session conflicts, outside-project and symlink rejection, file/main-document operations, compile failures and recovery, stale-export refusal, PDF readback, SyncTeX round trips and prompt cancellation (under five compiler seconds, rather than a timeout).
+
+`installed-plugin.json` verifies startup using the actual installed plugin's `.mcp.json` command and working directory, tool discovery and read-only calls to the user's running installed app, a live source hash, and identical standalone/plugin skill instructions. The native Codex plugin catalog reports version 0.1.2 installed and enabled. The standalone skill passes the skill-creator validator and its fallback script discovers/calls the same tools. The current compiler regression suite passes all 10 checks, including before-start and running-build cancellation, offline compilation, figures, the unchanged assignment, and TeX Live engine arguments. No user's source file was edited by the installed-app smoke check.
+
+The current chat's tool namespace may not refresh after plugin installation; this is distinguished from installation and server startup. The deterministic MCP client in the installed skill works in the existing chat, and native plugin tools can be loaded by a new chat selecting the plugin. UI screenshots remain useful for layout verification and are not replaced by these API checks.
+
+## Symbols recognition and insertion
+
+`symbols` checks catalog metadata, preprocessing invariance, cancellation, search and a fixed spread of 82 held-out preprocessed drawings. It placed the expected command in the first ten alternatives for 67/82 fixtures (36 first, 62 first five). This measures the upstream processed representation; it is not an end-to-end handwriting accuracy estimate.
+
+`symbols-ui` passes 19 checks: actual drawing mouse events (infinity ranked first), insertion into text and existing math, Undo, stale-anchor protection, Packages/Editor navigation, minimum and large window geometry, build-log resizing, light/dark appearance, saving and successful compilation of the inserted commands. `window-layout` passes 95 regression checks, including both connected displays. Final reports and inspected native-view screenshots are in `tests/artifacts/symbols-final/`. These view captures are distinguished from full compositor screenshots.
+
+## Default shortcuts and package reading size
+
+Final shortcut checks: `tests/artifacts/runs/20261202-183758/shortcuts/` (16 passed). Defaults match the documented Overleaf Mac bindings for bold, italic, comment toggling and compile; native menu-event tests verify editing, Undo and compilation. Recording tests cover reserved Command-Q capture, duplicate/save conflicts, Escape, custom assignment persistence, restoring defaults and protecting source while Settings has focus.
+
+`tests/artifacts/runs/20261202-183701/` holds passing package-reading (5), editor-settings (14), package-descriptions (1), window-layout (95), and compiler-menu (17) checks. Package size updates the current description independently of source size, persists in preferences, and scales rendered math attachments. Settings panes and their assigned shortcut/read-size values were verified in the installed app through live accessibility inspection. Compositor screenshot capture still returned a Stage Manager thumbnail; native test captures were inspected separately. Installed bundle signature verified; live MCP source hash matched before and after installation.
+
+## MCP feature parity and build workflow
+
+Current native/MCP verification: `tests/artifacts/runs/20261202-184842/`. Shortcuts (16), package-reading (5), editor-settings (14), compiler (10), symbols (5) and agent-bridge (21) checks passed. The bridge test discovers 34 tools using the official SDK and exercises preferences/conflict guards, shortcut assignment/conflicts/reset, offline catalog lookup, hash/range-checked command/symbol insertion, offline stroke recognition and view activation, plus the existing source/file/build/export/SyncTeX and cancellation regressions. No real user's project is used by this integration test.
+
+The installed plugin 0.2.0 is launched from its actual cached `.mcp.json` in the installed smoke test. Its 34-tool discovery, read-only Settings/shortcut/symbol/package calls, live source hash and canonical/standalone/plugin skill consistency are verified separately. The app's installed signature is verified. Skill-creator validation passed. The installer was tested to refuse replacement while the app is running, then installed the app after normal save-and-quit. Build workflow and feature/API/skill completion requirements are documented in `BUILDING.md`.

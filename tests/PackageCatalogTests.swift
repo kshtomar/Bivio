@@ -1,7 +1,7 @@
 import AppKit
 import PDFKit
 
-/// Covers Sources/PackageCatalog.swift and the bundled catalog: search, installing one package,
+/// Covers Sources/PackageCatalog.swift and the bundled catalog: search, installing one package from the bundle,
 /// the install list (ledger) and Uninstall. Uses the network for siunitx, in a scratch cache.
 func runPackageCatalogTests(_ t: TestReport) throws {
     let fm=FileManager.default
@@ -18,9 +18,9 @@ func runPackageCatalogTests(_ t: TestReport) throws {
     try require(catalog.search("",topic:"maths").allSatisfy{$0.package.t.contains("maths")},"Topic filter leaked other topics")
     try require(catalog.search("zzqx no such package").isEmpty,"Nonsense query returned results")
     try require(inventory.status(of:"siunitx.sty",installed:inventory.installedFiles()) == .notInstalled,"siunitx should start not installed")
-    let installer=Compiler(binary:engine.binary,cache:cache)
-    let single=inventory.install(file:"siunitx.sty",compiler:installer,scratch:root.appendingPathComponent("installs"))
-    try require(single.installed && inventory.status(of:"siunitx.sty",installed:inventory.installedFiles()) == .installed,"Installing one package failed: \(single.log)")
+    let installer=PackageInstaller(catalog:catalog,inventory:inventory,compiler:Compiler(binary:engine.binary,cache:cache),scratch:root.appendingPathComponent("installs"))
+    let single=installer.install(file:"siunitx.sty")
+    try require(single.ok && single.added.isEmpty && inventory.status(of:"siunitx.sty",installed:inventory.installedFiles()) == .installed,"Installing one package failed: \(single.message)")
     try require(!inventory.installedFiles().contains("enumitem.sty"),"Installing siunitx installed enumitem too")
     try require(!fm.fileExists(atPath:root.appendingPathComponent("installs").path) || (try fm.contentsOfDirectory(atPath:root.appendingPathComponent("installs").path)).isEmpty,"Install left its test document behind")
     t.pass("catalog search (bundles, descriptions, topics) and single-package Install")

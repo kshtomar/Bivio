@@ -9,7 +9,7 @@ func agentDigest(_ text:String)->String {SHA256.hash(data:Data(text.utf8)).map{S
 
 extension AppController {
     func agentState()->[String:Any] {
-        var value:[String:Any]=["app":"LaTeX Workbench","api_version":1,"session_id":session.uuidString,"revision":revision,"dirty":dirty,"building":isBuilding,"auto":auto.state == .on,"selection":["start_utf16":editor.selectedRange().location,"length_utf16":editor.selectedRange().length],"bridge":agentBridge?.path ?? "","build_generation":agentBuildGeneration]
+        var value:[String:Any]=["app":"LaTeX Workbench","api_version":1,"session_id":session.uuidString,"revision":revision,"dirty":dirty,"building":isBuilding,"auto":auto.state == .on,"selection":["start_utf16":editor.selectedRange().location,"length_utf16":editor.selectedRange().length],"bridge":agentBridge?.path ?? "","build_generation":agentBuildGeneration,"engine":engine.rawValue,"engines":TeXEngine.allCases.filter{$0 == .builtin || texLive?.has($0) == true}.map(\.rawValue)]
         value["project_path"]=project?.path ?? NSNull();value["main_file"]=main.map{relative($0)} ?? NSNull()
         value["open_file"]=current.map{relative($0)} ?? NSNull()
         value["editor_sha256"]=current == nil ? NSNull() : agentDigest(editor.string)
@@ -17,6 +17,10 @@ extension AppController {
         value["pdf_pages"]=pdf.document?.pageCount ?? 0;value["pdf_page"]=pdf.currentPage.flatMap{pdf.document?.index(for:$0)}.map{$0+1} ?? 0
         value["pdf_current"]=lastCompiledRevision == revision && !dirty
         value["last_build"]=agentBuildResult()
+        value["active_view"]=symbolsShown ? "symbols" : packagesShown ? "packages" : "editor"
+        value["settings_visible"]=settingsWindow?.isVisible == true
+        value["settings_pane"]=settingsTabs.selectedTabViewItem?.identifier as? String ?? "compilation"
+        value["settings_sha256"]=agentSettingsHash()
         return value
     }
     func agentBuildResult()->[String:Any] {
@@ -118,6 +122,7 @@ extension AppController {
         do {
             if !["get_state","open_project","create_project"].contains(method) {try agentCheckSession(args)}
             func string(_ key:String)throws->String {guard let value=args[key] as? String else{throw AgentError("INVALID_ARGUMENT","Missing string: \(key)")};return value}
+            if try handleAgentFeature(method,args:args,expires:expires,done:done) {return}
             switch method {
             case "get_state":done(.success(agentState()))
             case "open_project":
@@ -204,6 +209,12 @@ extension AppController {
                 if args["auto"] != nil {try agentSafeSave()}
                 // "offline" is still accepted and ignored: builds never download, installs need the Install button.
                 if let value=args["auto"] as? Bool {try agentSafeSave();auto.state=value ? .on : .off;autoChanged()}
+                if let raw=args["engine"] as? String {
+                    guard let choice=TeXEngine(rawValue:raw) else {throw AgentError("BAD_ENGINE","engine must be one of: \(TeXEngine.allCases.map(\.rawValue).joined(separator:", "))")}
+                    guard !isBuilding,!isInstalling else {throw AgentError("BUILDING","Wait for compilation to finish before changing the compiler")}
+                    try agentSafeSave()
+                    guard setEngine(choice) else {throw AgentError("ENGINE_UNAVAILABLE","\(choice.title) needs TeX Live, which wasn't found on this Mac")}
+                }
                 done(.success(agentState()))
             case "reveal_file":let file=try agentProjectFile(try string("path"));NSWorkspace.shared.activateFileViewerSelecting([file]);done(.success(["path":file.path]))
             case "open_external":let file=try agentProjectFile(try string("path"));guard NSWorkspace.shared.open(file) else{throw AgentError("OPEN_FAILED","Could not open file in its default application")};done(.success(["path":file.path]))

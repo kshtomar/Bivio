@@ -4,22 +4,29 @@ import Foundation
 struct MissingPackage: Equatable {
     let name: String      // what the user wrote, e.g. "tcolorbox"
     let file: String      // what TeX looks for, e.g. "tcolorbox.sty"
-    let available: Bool   // listed in the compiler's package bundle, so Install can fetch it
+    let available: Bool   // Install can get it: from the compiler's package bundle or from CTAN
 }
 
-/// Answers "is this installed?" from Tectonic's cache, without touching the network.
-/// Installed files sit flat in bundles/data/<digest>/; <digest>.index lists every file
-/// the bundle offers.
+/// Answers "is this installed?" from Tectonic's cache and Workbench's package folder, without
+/// touching the network. Installed files sit flat in bundles/data/<digest>/; <digest>.index lists
+/// every file the bundle offers. Packages from CTAN sit flat in the package folder.
 final class PackageInventory {
     let cache: URL
+    /// Packages downloaded from CTAN (the ones the bundle doesn't have).
+    let packageFolder: URL?
     private var offered: Set<String>?
     private let offeredLock = NSLock()
-    init(cache: URL) { self.cache = cache }
+    init(cache: URL, packageFolder: URL? = nil) { self.cache = cache; self.packageFolder = packageFolder }
     private var dataFolder: URL { cache.appendingPathComponent("bundles/data") }
 
+    /// Files in the package folder (from CTAN).
+    func storedFiles() -> Set<String> {
+        guard let packageFolder else { return [] }
+        return Set(((try? FileManager.default.contentsOfDirectory(atPath: packageFolder.path)) ?? []).filter { !$0.hasPrefix(".") })
+    }
     func installedFiles() -> Set<String> {
         let fm = FileManager.default
-        var names = Set<String>()
+        var names = storedFiles()
         for entry in (try? fm.contentsOfDirectory(at: dataFolder, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
         where (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
             names.formUnion((try? fm.contentsOfDirectory(atPath: entry.path)) ?? [])
@@ -45,23 +52,26 @@ final class PackageInventory {
 
     /// Everything the project asks for (\documentclass, \usepackage, \RequirePackage, \LoadClass)
     /// plus any file a failed build reported as not found, minus what is installed or in the project.
-    func missing(projectFiles: [URL], log: String) -> [MissingPackage] {
+    /// With fromLogOnly (TeX Live engines, whose own packages this inventory can't see) only the
+    /// files the build reported count. onCTAN says whether a file can be installed from CTAN.
+    func missing(projectFiles: [URL], log: String, fromLogOnly: Bool = false, onCTAN: (String) -> Bool = { _ in false }) -> [MissingPackage] {
         let local = Set(projectFiles.map { $0.lastPathComponent })
         var wanted: [(String, String)] = []
-        for file in projectFiles where ["tex", "sty", "cls"].contains(file.pathExtension.lowercased()) {
+        for file in projectFiles where !fromLogOnly && ["tex", "sty", "cls"].contains(file.pathExtension.lowercased()) {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
             wanted += requestedFiles(in: text)
         }
         // A file the build could not find counts when the bundle offers it, or when it is a
         // package or class. Other misses (an image, an \input chapter) are the project's own.
-        for file in notFoundFiles(in: log) where offeredFiles().contains(file) || ["sty", "cls"].contains((file as NSString).pathExtension) {
+        for file in notFoundFiles(in: log) where offeredFiles().contains(file) || onCTAN(file) || ["sty", "cls"].contains((file as NSString).pathExtension) {
             wanted.append(((file as NSString).deletingPathExtension, file))
         }
-        let installed = installedFiles()
+        // Under TeX Live a file the build reported missing is missing even if Workbench has a copy.
+        let installed = fromLogOnly ? [] : installedFiles()
         var seen = Set<String>(), result: [MissingPackage] = []
         for (name, file) in wanted where !seen.contains(file) && !installed.contains(file) && !local.contains(file) {
             seen.insert(file)
-            result.append(MissingPackage(name: name, file: file, available: offeredFiles().contains(file)))
+            result.append(MissingPackage(name: name, file: file, available: offeredFiles().contains(file) || onCTAN(file)))
         }
         return result
     }

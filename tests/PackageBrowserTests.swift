@@ -59,7 +59,9 @@ func runPackageBrowserTests(_ app: AppController, _ t: TestReport) {
         var attachments=0
         browser.descriptionText.textStorage?.enumerateAttribute(.attachment,in:NSRange(location:0,length:browser.descriptionText.textStorage!.length)){value,_,_ in if value != nil {attachments += 1}}
         let text=browser.descriptionText.string
-        t.check(browser.titleCheck.isHidden && !browser.statusIcon.isHidden,"Packages not installed show no check beside their name")
+        t.check(browser.titleCheck.isHidden && browser.statusLabel.superview?.isHidden == true && !browser.installButton.isHidden,"Packages not installed show Install and no status text or check")
+        let header=browserWindow.contentView.map{allText(in:$0)} ?? ""
+        t.check(!header.contains("Nothing downloads") && !header.contains("Not installed.") && !header.contains("Not in Workbench"),"No status text repeats what the check and Install button already say")
         var centred=0
         browser.descriptionText.textStorage?.enumerateAttribute(.attachment,in:NSRange(location:0,length:browser.descriptionText.textStorage!.length)){value,range,_ in
             if value != nil,(browser.descriptionText.textStorage!.attribute(.paragraphStyle,at:range.location,effectiveRange:nil) as? NSParagraphStyle)?.alignment == .center {centred += 1}
@@ -87,6 +89,19 @@ func runPackageBrowserTests(_ app: AppController, _ t: TestReport) {
         } else {
             t.note("Add to Document not exercised: \(added)")
         }
+        // Install and Uninstall a package the bundle doesn't have, from the Packages view (uses CTAN).
+        browser.search.stringValue="fixdif";browser.reload()
+        browserWindow.contentView?.layoutSubtreeIfNeeded()
+        t.check(browser.selectedFile == "fixdif.sty" && !browser.installButton.isHidden && browser.installButton.isEnabled && browser.statusLabel.superview?.isHidden == true,"A package the built-in bundle lacks offers Install, with no warning")
+        browser.installPressed()
+        let installed=waitUntil(120,{!app.isInstalling})
+        browserWindow.contentView?.layoutSubtreeIfNeeded()
+        t.check(installed && !browser.titleCheck.isHidden && browser.installButton.isHidden && browser.messageLabel.stringValue == "Installed fixdif.","Install brings it in from CTAN and shows the check: \(browser.messageLabel.stringValue)")
+        t.check(!browser.uninstallButton.isHidden && app.ledger.contains("fixdif"),"A package installed from CTAN can be uninstalled")
+        capture(browserWindow,"packages-installed-from-ctan",t)
+        _=waitUntil(60,{!app.isBuilding})   // Add to Document's edits rebuild after the install
+        browser.uninstallPressed()
+        t.check(browser.titleCheck.isHidden && !browser.installButton.isHidden && !app.packages.installedFiles().contains("fixdif.sty"),"Uninstall removes it again: \(browser.messageLabel.stringValue)")
         app.packagesTab.performClick(nil)
         t.check(!browser.view.isHidden,"Clicking Packages while it is selected keeps Packages")
         capture(app.window,"editor-packages-bar-packages",t)

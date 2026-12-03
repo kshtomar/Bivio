@@ -14,28 +14,110 @@ struct BuildIssue {
     let line: Int
     let message: String
 }
+/// Tectonic reports "error: main.tex:3: message"; TeX Live engines run with -file-line-error
+/// report "./main.tex:3: message".
 func parseIssues(_ text: String) -> [BuildIssue] {
-    let regex = try! NSRegularExpression(pattern: #"(?:error|warning): (.*?):(\d+): (.*)"#)
+    let tectonic = try! NSRegularExpression(pattern: #"(?:error|warning): (.*?):(\d+): (.*)"#)
+    let fileLine = try! NSRegularExpression(pattern: #"^(?:\./)?([^:\s][^:]*\.(?:tex|sty|cls|ltx|bib|def|cfg)):(\d+): (.*)$"#)
     return text.components(separatedBy: .newlines).compactMap { line in
-        let ns = line as NSString
-        guard let m = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+        let ns = line as NSString, range = NSRange(location: 0, length: ns.length)
+        guard let m = tectonic.firstMatch(in: line, range: range) ?? fileLine.firstMatch(in: line, range: range),
               let n = Int(ns.substring(with: m.range(at: 2))) else { return nil }
         return BuildIssue(file: ns.substring(with: m.range(at: 1)), line: n,
                           message: ns.substring(with: m.range(at: 3)))
     }
 }
+
+/// The TeX engine a project builds with. The built-in one (Tectonic, a XeTeX) ships with the app;
+/// the others come from a TeX Live installation on this Mac, such as MacTeX.
+enum TeXEngine: String, CaseIterable {
+    case builtin, pdflatex, lualatex, xelatex
+    var title: String {
+        switch self {
+        case .builtin: return "XeLaTeX (built-in)"
+        case .pdflatex: return "pdfLaTeX"
+        case .lualatex: return "LuaLaTeX"
+        case .xelatex: return "XeLaTeX (TeX Live)"
+        }
+    }
+    /// The TeX Live program, e.g. "pdflatex".
+    var program: String? { self == .builtin ? nil : rawValue }
+    var latexmkFlag: String {
+        switch self { case .pdflatex: return "-pdf"; case .lualatex: return "-lualatex"; default: return "-xelatex" }
+    }
+}
+
+/// A TeX Live installation's bin folder (MacTeX's /Library/TeX/texbin, a /usr/local/texlive
+/// year, Homebrew, or anything on PATH).
+struct TeXLive {
+    let bin: URL
+    func tool(_ name: String) -> URL? {
+        let url = bin.appendingPathComponent(name)
+        return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
+    }
+    func has(_ engine: TeXEngine) -> Bool { engine.program.map { tool($0) != nil } ?? true }
+    /// Where it is, for menus: "/Library/TeX/texbin" or "TeX Live 2026".
+    var place: String {
+        let parts = bin.pathComponents
+        if let i = parts.firstIndex(of: "texlive"), i + 1 < parts.count, Int(parts[i + 1]) != nil { return "TeX Live \(parts[i + 1])" }
+        return bin.path
+    }
+    /// The first folder with pdflatex, lualatex or xelatex. WORKBENCH_TEXLIVE_BIN overrides the
+    /// search (tests point it at a stand-in).
+    static func find() -> TeXLive? {
+        let env = ProcessInfo.processInfo.environment
+        if let forced = env["WORKBENCH_TEXLIVE_BIN"] {
+            let live = TeXLive(bin: URL(fileURLWithPath: forced, isDirectory: true))
+            return TeXEngine.allCases.contains { $0 != .builtin && live.has($0) } ? live : nil
+        }
+        let fm = FileManager.default
+        var folders = ["/Library/TeX/texbin"]
+        for root in ["/usr/local/texlive", "/opt/texlive", NSHomeDirectory() + "/texlive"] {
+            let years = ((try? fm.contentsOfDirectory(atPath: root)) ?? []).filter { Int($0) != nil }.sorted(by: >)
+            for year in years {
+                for platform in ["universal-darwin", "arm64-darwin", "x86_64-darwin", "x86_64-darwinlegacy"] {
+                    folders.append("\(root)/\(year)/bin/\(platform)")
+                }
+            }
+        }
+        folders += ["/opt/homebrew/bin", "/usr/local/bin"]
+        folders += (env["PATH"] ?? "").split(separator: ":").map(String.init)
+        for folder in folders {
+            let live = TeXLive(bin: URL(fileURLWithPath: folder, isDirectory: true))
+            if TeXEngine.allCases.contains(where: { $0 != .builtin && live.has($0) }) { return live }
+        }
+        return nil
+    }
+}
+
 final class Compiler {
     let binary: URL
     let cache: URL
+    /// Packages Workbench downloaded from CTAN, in one flat folder (Tectonic does not search
+    /// subfolders). Both the built-in engine and TeX Live engines look here.
+    let packageFolder: URL?
+    /// The TeX Live installation for the pdfLaTeX, LuaLaTeX and TeX Live XeLaTeX engines.
+    let texLive: TeXLive?
     private let lock = NSLock()
     private var process: Process?
     private var cancellationRequested=false
     func prepareForBuild() {lock.lock();cancellationRequested=false;lock.unlock()}
-    init(binary: URL, cache: URL) { self.binary = binary; self.cache = cache }
+    init(binary: URL, cache: URL, packageFolder: URL? = nil, texLive: TeXLive? = nil) {
+        self.binary = binary; self.cache = cache; self.packageFolder = packageFolder; self.texLive = texLive
+    }
+    /// Same settings, own process: for installs and previews that run beside a build.
+    func copy() -> Compiler { Compiler(binary: binary, cache: cache, packageFolder: packageFolder, texLive: texLive) }
     func cancel() { lock.lock(); cancellationRequested=true;let p = process; lock.unlock(); if p?.isRunning == true { p?.terminate() } }
+
+    private var hasPackageFiles: Bool {
+        guard let packageFolder else { return false }
+        return !((try? FileManager.default.contentsOfDirectory(atPath: packageFolder.path)) ?? []).isEmpty
+    }
+
     /// Builds only from installed packages. allowDownloads lets Tectonic fetch what the
-    /// document needs; the app passes it only after the user clicks Install.
-    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = 120) -> BuildResult {
+    /// document needs; the app passes it only after the user clicks Install. TeX Live engines
+    /// never download.
+    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = 120, engine: TeXEngine = .builtin) -> BuildResult {
         let start = Date()
         do {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -45,36 +127,71 @@ final class Compiler {
             FileManager.default.createFile(atPath: logURL.path, contents: nil)
             let handle = try FileHandle(forWritingTo: logURL)
             defer { try? handle.close() }
-            let p = Process()
-            p.executableURL = binary
-            p.currentDirectoryURL = main.deletingLastPathComponent()
-            p.arguments = ["--untrusted", "--synctex", "--keep-logs", "--keep-intermediates", "--outdir", output.path]
-            if !allowDownloads { p.arguments!.append("--only-cached") }
-            p.arguments!.append(main.path)
             var env = ProcessInfo.processInfo.environment
-            env["TECTONIC_CACHE_DIR"] = cache.path
-            p.environment = env
-            p.standardOutput = handle; p.standardError = handle
-            lock.lock()
-            if cancellationRequested {
-                lock.unlock()
-                return BuildResult(success:false,pdf:nil,log:"Compilation cancelled before the compiler started.",seconds:Date().timeIntervalSince(start),issues:[],cancelled:true)
-            }
-            do {try p.run();process=p;lock.unlock()} catch {lock.unlock();throw error}
-            var timedOut = false
-            while p.isRunning {
-                if Date().timeIntervalSince(start) > timeout {
-                    timedOut = true; p.terminate(); break
+            var runs: [(URL, [String])] = []
+            if engine == .builtin {
+                // --untrusted turns off shell escape and extra search folders. The package folder
+                // needs a search folder, so when it holds packages the flag is left out; shell escape
+                // stays off, because it is only ever on when asked for with -Z shell-escape.
+                var args = ["--synctex", "--keep-logs", "--keep-intermediates", "--outdir", output.path]
+                if hasPackageFiles, let packageFolder { args += ["-Z", "search-path=\(packageFolder.path)"] } else { args.insert("--untrusted", at: 0) }
+                if !allowDownloads { args.append("--only-cached") }
+                runs = [(binary, args + [main.path])]
+                env["TECTONIC_CACHE_DIR"] = cache.path
+            } else {
+                guard let texLive, let program = engine.program, let engineTool = texLive.tool(program) else {
+                    let log = "\(engine.title) needs TeX Live, which wasn't found on this Mac. Install MacTeX (tug.org/mactex), or choose XeLaTeX (built-in) in the Compiler menu.\n"
+                    try? log.write(to: logURL, atomically: true, encoding: .utf8)
+                    return BuildResult(success: false, pdf: nil, log: log, seconds: Date().timeIntervalSince(start), issues: [])
                 }
-                Thread.sleep(forTimeInterval: 0.05)
+                env["PATH"] = texLive.bin.path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
+                // Packages installed through Workbench, after TeX Live's own folders ("::" stands for
+                // them), so TeX Live's copies win: the package folder, then the built-in bundle's files.
+                let bundleFolders = ((try? FileManager.default.contentsOfDirectory(at: cache.appendingPathComponent("bundles/data"), includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+                    .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }.map(\.path).sorted()
+                let extra = (hasPackageFiles ? [packageFolder!.path] : []) + bundleFolders
+                if !extra.isEmpty {
+                    env["TEXINPUTS"] = ".::" + extra.joined(separator: ":")
+                    if hasPackageFiles { env["OSFONTDIR"] = packageFolder!.path }
+                }
+                let options = ["-synctex=1", "-interaction=nonstopmode", "-file-line-error", "-no-shell-escape"]
+                if let latexmk = texLive.tool("latexmk") {
+                    runs = [(latexmk, [engine.latexmkFlag, "-outdir=\(output.path)"] + options.map { "-latexoption=\($0)" } + [main.lastPathComponent])]
+                } else {
+                    // No latexmk: two runs settle references and the table of contents.
+                    let args = options + ["-output-directory=\(output.path)", main.lastPathComponent]
+                    runs = [(engineTool, args), (engineTool, args)]
+                }
             }
-            p.waitUntilExit()
-            lock.lock(); process = nil; let stopRequested = cancellationRequested; lock.unlock()
+            var status: Int32 = 1, timedOut = false
+            for (executable, args) in runs {
+                let p = Process()
+                p.executableURL = executable
+                p.currentDirectoryURL = main.deletingLastPathComponent()
+                p.arguments = args
+                p.environment = env
+                p.standardOutput = handle; p.standardError = handle
+                lock.lock()
+                if cancellationRequested {
+                    lock.unlock()
+                    return BuildResult(success:false,pdf:nil,log:"Compilation cancelled before the compiler started.",seconds:Date().timeIntervalSince(start),issues:[],cancelled:true)
+                }
+                do {try p.run();process=p;lock.unlock()} catch {lock.unlock();throw error}
+                while p.isRunning {
+                    if Date().timeIntervalSince(start) > timeout { timedOut = true; p.terminate(); break }
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+                p.waitUntilExit()
+                lock.lock(); process = nil; let stop = cancellationRequested; lock.unlock()
+                status = p.terminationStatus
+                if timedOut || stop { break }
+            }
+            lock.lock(); let stopRequested = cancellationRequested; lock.unlock()
             try? handle.synchronize()
             var log = (try? String(contentsOf: logURL, encoding: .utf8)) ?? "No compiler output."
             if timedOut { log += "\nCompilation stopped after \(Int(timeout)) seconds. Check for an infinite TeX loop or missing network access.\n" }
             let pdf = output.appendingPathComponent(main.deletingPathExtension().lastPathComponent + ".pdf")
-            let ok = p.terminationStatus == 0 && FileManager.default.fileExists(atPath: pdf.path)
+            let ok = !timedOut && status == 0 && FileManager.default.fileExists(atPath: pdf.path)
             // A build that finished before Stop landed keeps its successful result.
             let cancelled = stopRequested && !timedOut && !ok
             if cancelled { log += "\nCompilation stopped by request.\n" }

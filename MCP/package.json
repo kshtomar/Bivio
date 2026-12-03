@@ -1,6 +1,6 @@
 {
   "name": "latex-workbench-mcp",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Local MCP tools for the running LaTeX Workbench app",
   "scripts": {
     "build": "node build.mjs",
