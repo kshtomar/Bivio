@@ -1,5 +1,11 @@
 # Bivio validation
 
+## Tab completion and snippet fields
+
+New suites: `snippets` (8, headless) and `snippets-ui` (19, window). A full `--all` run passed 24 of 25 suites (423 of 426 checks). The three failures are in `shortcuts`: the Command-B, Command-I and Command-/ checks that go through the live menu. They need the test window to be the key window. The Mac's screen was locked during the run, and an unmodified `main` build fails the same three checks under the same conditions. Rerun `shortcuts` with the screen unlocked before merging.
+
+The checks cover `\command` + Tab expansion, moving between fields with Tab and Shift-Tab, nesting, ending a snippet when the cursor leaves or the text is replaced, and tab stops in Insert menu snippets. They also cover argument counts from the built-in list, from `\newcommand` definitions and from repeated use, ignoring `\\` line breaks and commented-out uses, and the ranking of completion candidates. The Escape completion list itself (the AppKit popup) is not exercised by a test; its range, candidates and Return handling are.
+
 ## Skill synchronization (plugin 0.2.4)
 
 The canonical Bivio skill now documents build feedback, diagnostic severity, runtime failure categories, transcript-only warnings and native spelling behavior/limits. Its generated marketplace copy and installed plugin copy match the maintained source. Skill validation passed for canonical, generated and installed copies; the updated standalone local-testing skill also passed validation.

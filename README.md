@@ -123,6 +123,12 @@ To customize, click a shortcut and press a Command or Control combination. Escap
 
 Reference: https://docs.overleaf.com/navigating-in-the-editor/keyboard-shortcuts
 
+### Tab completion
+
+Type a command and press **Tab** to add its arguments: `\frac` then Tab gives `\frac{}{}` with the cursor in the first pair of braces. Tab moves to the next argument and, after the last one, past the closing brace; **⇧Tab** goes back. Commands typed inside an argument nest, so `\frac` Tab `\sqrt` Tab `2` Tab Tab `3` Tab gives `\frac{\sqrt{2}}{3}`. Insert menu snippets use the same stops: Insert → Fraction selects `numerator`, and Tab then selects `denominator`.
+
+Bivio knows the arguments of common LaTeX and amsmath commands, of commands defined in the open document with `\newcommand` or `\DeclarePairedDelimiter`, and of commands already used at least twice in the document with the same number of braced arguments. After a partial name such as `\fr`, **Escape** (the standard macOS completion key) lists LaTeX commands, this document's most used first; choosing one with Return also adds its braces. All of this is read from the open document when you press the key. Nothing is stored or sent anywhere. Anywhere else, Tab still indents with four spaces.
+
 **Settings → Editor → Package reading size** separately controls package descriptions and their code/math examples (10–32 pt). It updates the current description immediately and stays saved across launches, independently of the source editor font size.
 
 ## License

@@ -32,6 +32,8 @@ let testSuites: [TestSuite] = [
     TestSuite(name:"project-sidebar",file:"tests/ProjectSidebarTests.swift",covers:["Sources/ProjectSidebar.swift","Sources/App.swift","Sources/FileActions.swift"],kind:.window(runProjectSidebarTests)),
     TestSuite(name:"project-storage",file:"tests/ProjectStorageTests.swift",covers:["Sources/ProjectStorage.swift"],kind:.headless(runProjectStorageTests)),
     TestSuite(name:"shortcuts",file:"tests/ShortcutSettingsTests.swift",covers:["Sources/Shortcuts.swift","Sources/App.swift","Sources/CompilerMenu.swift"],kind:.window(runShortcutSettingsTests)),
+    TestSuite(name:"snippets",file:"tests/SnippetTests.swift",covers:["Sources/Snippets.swift"],kind:.headless(runSnippetTests)),
+    TestSuite(name:"snippets-ui",file:"tests/SnippetTests.swift",covers:["Sources/Snippets.swift","Sources/Editor.swift","Sources/Shortcuts.swift"],kind:.window(runSnippetUITests)),
     TestSuite(name:"package-reading",file:"tests/ShortcutSettingsTests.swift",covers:["Sources/EditorSettings.swift","Sources/PackageBrowser.swift","Sources/PackageDescription.swift"],kind:.window(runPackageReadingTests)),
     TestSuite(name:"editor-settings",file:"tests/EditorSettingsTests.swift",covers:["Sources/EditorSettings.swift","Sources/Editor.swift","Sources/CompilerMenu.swift"],kind:.window(runEditorSettingsTests)),
     TestSuite(name: "compiler", file: "tests/CompilerTests.swift",

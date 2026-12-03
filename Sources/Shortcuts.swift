@@ -69,7 +69,7 @@ final class ShortcutSettingsController:NSObject {
     init(app:AppController) {
         self.app=app;super.init()
         view.orientation = .vertical;view.alignment = .leading;view.spacing=12
-        let note=NSTextField(wrappingLabelWithString:"Familiar Overleaf defaults work immediately. Click a shortcut to change it. Extra snippets start unassigned.")
+        let note=NSTextField(wrappingLabelWithString:"Familiar Overleaf defaults work immediately. Click a shortcut to change it. Extra snippets start unassigned. In the editor, type a command such as \\frac and press Tab to add its braces; Tab then moves to the next field.")
         note.font = .systemFont(ofSize:12);note.textColor = .secondaryLabelColor
         note.widthAnchor.constraint(equalToConstant:460).isActive=true
         view.addArrangedSubview(note)
@@ -145,18 +145,19 @@ extension AppController:NSMenuItemValidation {
         guard selection.location != NSNotFound,NSMaxRange(selection)<=text.length else{return}
         let selected=text.substring(with:selection)
         if id == "comment" {toggleSourceComments();return}
-        var prefix="",suffix="",placeholder=""
+        // `fields` are further placeholders in the suffix: Tab selects each in turn, then leaves the snippet.
+        var prefix="",suffix="",placeholder="",fields:[String]=[]
         switch id {
         case "bold":prefix="\\textbf{";suffix="}";placeholder="text"
         case "italic":prefix="\\textit{";suffix="}";placeholder="text"
         case "math":prefix="\\(";suffix="\\)";placeholder="x"
-        case "fraction":prefix="\\frac{";suffix="}{denominator}";placeholder="numerator"
+        case "fraction":prefix="\\frac{";suffix="}{denominator}";placeholder="numerator";fields=["denominator"]
         case "reference":prefix="\\ref{";suffix="}";placeholder="label"
         case "section":prefix="\\section{";suffix="}\n";placeholder="Section title"
         case "equation":prefix="\\begin{equation}\n    ";suffix="\n\\end{equation}\n";placeholder="E = mc^2"
         case "figure":prefix="\\begin{figure}[htbp]\n    \\centering\n    % \\includegraphics[width=0.8\\linewidth]{figure.pdf}\n    \\caption{";suffix="}\n\\end{figure}\n";placeholder="Your caption"
-        case "list":prefix="\\begin{itemize}\n    \\item ";suffix="\n    \\item Second item\n\\end{itemize}\n";placeholder="First item"
-        case "table":prefix="\\begin{tabular}{ll}\n    ";suffix=" & Value \\\\\n    First & 1 \\\\\n\\end{tabular}\n";placeholder="Heading"
+        case "list":prefix="\\begin{itemize}\n    \\item ";suffix="\n    \\item Second item\n\\end{itemize}\n";placeholder="First item";fields=["Second item"]
+        case "table":prefix="\\begin{tabular}{ll}\n    ";suffix=" & Value \\\\\n    First & 1 \\\\\n\\end{tabular}\n";placeholder="Heading";fields=["Value","First","1"]
         default:return
         }
         if ["bold","italic","math"].contains(id),selection.location >= (prefix as NSString).length,NSMaxRange(selection)+(suffix as NSString).length<=text.length,
@@ -167,7 +168,16 @@ extension AppController:NSMenuItemValidation {
         }
         let body=selected.isEmpty ? placeholder : selected
         editor.insertText(prefix+body+suffix,replacementRange:selection)
-        editor.setSelectedRange(NSRange(location:selection.location+(prefix as NSString).length,length:(body as NSString).length))
+        let first=NSRange(location:selection.location+(prefix as NSString).length,length:(body as NSString).length)
+        editor.setSelectedRange(first)
+        let end=NSMaxRange(first)+(suffix as NSString).length,source=editor.string as NSString
+        var stops=[first]
+        for field in fields {
+            let from=NSMaxRange(stops[stops.count-1])
+            let found=source.range(of:field,options:.literal,range:NSRange(location:from,length:end-from))
+            if found.location != NSNotFound {stops.append(found)}
+        }
+        editor.beginSnippet(SnippetFields(start:selection.location,fields:stops,exit:end))
     }
     func toggleSourceComments() {
         let text=editor.string as NSString,selected=editor.selectedRange()

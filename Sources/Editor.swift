@@ -55,7 +55,82 @@ final class LatexEditor: NSTextView {
         }
         super.keyDown(with: event)
     }
-    override func insertTab(_ sender: Any?) { insertText("    ", replacementRange: selectedRange()) }
+    /// Tab after `\frac` adds its braces; inside a snippet it moves to the next field. Otherwise
+    /// it indents as before.
+    override func insertTab(_ sender: Any?) {
+        if expandCommandBeforeCursor() || moveInSnippet(forward:true) {return}
+        insertText("    ", replacementRange: selectedRange())
+    }
+    override func insertBacktab(_ sender: Any?) {if !moveInSnippet(forward:false) {super.insertBacktab(sender)}}
+    /// Open snippets, innermost last: a fraction typed inside another fraction's numerator.
+    private(set) var snippets:[SnippetFields]=[]
+    private var followingEdits=false
+    func beginSnippet(_ snippet:SnippetFields) {
+        if !followingEdits, let storage=textStorage {
+            followingEdits=true
+            NotificationCenter.default.addObserver(self,selector:#selector(storageEdited(_:)),name:NSTextStorage.didProcessEditingNotification,object:storage)
+        }
+        snippets.append(snippet)
+    }
+    @objc private func storageEdited(_ note:Notification) {
+        guard let storage=note.object as? NSTextStorage,storage.editedMask.contains(.editedCharacters),!snippets.isEmpty else{return}
+        let edited=storage.editedRange,before=NSRange(location:edited.location,length:edited.length-storage.changeInLength)
+        snippets=snippets.compactMap{$0.adjusted(replacing:before,with:edited.length)}
+    }
+    func moveInSnippet(forward:Bool)->Bool {
+        while let snippet=snippets.last {
+            if let move=snippet.move(from:selectedRange(),forward:forward) {
+                if move.done {snippets.removeLast()}
+                setSelectedRange(move.range);scrollRangeToVisible(move.range);return true
+            }
+            snippets.removeLast()
+        }
+        return false
+    }
+    /// `\name` right before an empty selection, unless braces or brackets already follow it.
+    func commandBeforeCursor()->NSRange? {
+        let selection=selectedRange(),ns=string as NSString
+        guard selection.length == 0,let range=LatexCommands.command(endingAt:selection.location,in:ns) else{return nil}
+        if selection.location<ns.length,[123,91].contains(ns.character(at:selection.location)) {return nil}
+        return range
+    }
+    func expandCommandBeforeCursor()->Bool {
+        let ns=string as NSString
+        guard let range=commandBeforeCursor(),let count=LatexCommands.arguments(for:LatexCommands.name(of:range,in:ns),in:ns,skipping:range) else{return false}
+        addArguments(count,after:range);return true
+    }
+    /// Adds empty braces after the command at `range` and puts the cursor in the first pair.
+    func addArguments(_ count:Int,after range:NSRange) {
+        let end=NSMaxRange(range)
+        insertText(String(repeating:"{}",count:count),replacementRange:NSRange(location:end,length:0))
+        let fields=(0..<count).map{NSRange(location:end+1+2*$0,length:0)}
+        beginSnippet(SnippetFields(start:range.location,fields:fields,exit:end+2*count))
+        setSelectedRange(fields[0])
+    }
+    /// The standard completion list (Escape or Option-Escape) offers LaTeX commands after a backslash,
+    /// this document's most used first, instead of dictionary words.
+    override var rangeForUserCompletion:NSRange {
+        let selection=selectedRange(),ns=string as NSString
+        if selection.length == 0,let range=LatexCommands.command(endingAt:selection.location,in:ns),!ns.substring(with:range).hasSuffix("*") {return range}
+        return super.rangeForUserCompletion
+    }
+    override func completions(forPartialWordRange charRange:NSRange,indexOfSelectedItem index:UnsafeMutablePointer<Int>)->[String]? {
+        let ns=string as NSString
+        guard charRange.length>1,NSMaxRange(charRange)<=ns.length,ns.character(at:charRange.location) == 92 else{
+            return super.completions(forPartialWordRange:charRange,indexOfSelectedItem:index)
+        }
+        index.pointee=0
+        return LatexCommands.completions(for:ns.substring(with:NSRange(location:charRange.location+1,length:charRange.length-1)),in:ns,skipping:charRange)
+    }
+    /// Choosing a command from the list with Return or Tab also adds its braces.
+    override func insertCompletion(_ word:String,forPartialWordRange charRange:NSRange,movement:Int,isFinal flag:Bool) {
+        super.insertCompletion(word,forPartialWordRange:charRange,movement:movement,isFinal:flag)
+        guard flag,word.hasPrefix("\\"),[NSTextMovement.return.rawValue,NSTextMovement.tab.rawValue].contains(movement) else{return}
+        let ns=string as NSString,range=NSRange(location:charRange.location,length:(word as NSString).length)
+        guard NSMaxRange(range)<=ns.length,ns.substring(with:range) == word,selectedRange() == NSRange(location:NSMaxRange(range),length:0),
+              let count=LatexCommands.arguments(for:String(word.dropFirst()),in:ns,skipping:range) else{return}
+        addArguments(count,after:range)
+    }
     override func insertNewline(_ sender: Any?) {
         let ns = string as NSString
         let range = ns.lineRange(for: NSRange(location: selectedRange().location, length: 0))
