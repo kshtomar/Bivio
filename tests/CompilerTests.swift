@@ -45,6 +45,14 @@ func runCompilerTests(_ t: TestReport) throws {
     try require(!timeout.success && timeout.log.contains("stopped after"),"Infinite TeX build was not stopped")
     t.pass("timeout stops runaway compilation")
     try require(!timeout.cancelled,"A timeout was reported as a user cancellation")
+    // The same runaway with a long timeout: the processor-time limit stops it by itself, as it
+    // would if Bivio had quit or crashed and nothing was left to enforce the timeout.
+    let limited=bundledCompiler();limited.cpuSeconds=3
+    let limitStart=Date()
+    let runaway=limited.build(main:main,output:root.appendingPathComponent("build-cpu-limit"),timeout:600)
+    try require(!runaway.success && !runaway.cancelled && runaway.failure == .timeout && runaway.log.contains("3 seconds of processor time") && Date().timeIntervalSince(limitStart) < 60,
+                "A runaway compiler should stop at its processor-time limit, long before a 600 s timeout: \(runaway.log.suffix(1500))")
+    t.pass("a runaway compiler stops at its processor-time limit by itself, without the timeout")
     engine.prepareForBuild()
     DispatchQueue.global().asyncAfter(deadline:.now()+1.0){engine.cancel()}
     let stopped=engine.build(main:main,output:root.appendingPathComponent("build-stopped"),timeout:30)
@@ -318,6 +326,27 @@ private func runSandboxTests(_ t: TestReport) throws {
     let fonts=bundledCompiler(cache:cache).build(main:main,output:project.appendingPathComponent("out-fonts"),allowDownloads:true,timeout:300,project:project)
     try require(fonts.success,"A download build with a system font should work in the sandbox: \(fonts.log)")
     t.pass("the sandbox allows the network only for download builds, and system fonts load")
+
+    // The processor-time limit is set on the sandboxed process (soft, and hard 10 s above), and the
+    // kernel enforces it with nothing watching: a busy loop nobody stops ends by itself.
+    func runLimited(_ seconds: Int, _ script: String) throws -> (Process, String) {
+        // /bin/sh hands off to bash, zsh or dash, so those may run too.
+        var box=Sandbox();box.executables=["/bin/sh","/bin/bash","/bin/zsh","/bin/dash"].map{URL(fileURLWithPath:$0)};box.cpuSeconds=seconds
+        let (tool,args)=box.wrap(URL(fileURLWithPath:"/bin/sh"),["-c",script])
+        let p=Process(),out=Pipe();p.executableURL=tool;p.arguments=args;p.standardOutput=out;p.standardError=FileHandle.nullDevice
+        try p.run()
+        let began=Date()
+        while p.isRunning && Date().timeIntervalSince(began) < 30 {Thread.sleep(forTimeInterval:0.05)}
+        if p.isRunning {p.terminate();p.waitUntilExit();return (p,"still running after 30 s")}
+        p.waitUntilExit()
+        return (p,String(data:out.fileHandleForReading.readDataToEndOfFile(),encoding:.utf8) ?? "")
+    }
+    let (_,limits)=try runLimited(7,"ulimit -S -t; ulimit -H -t")
+    try require(limits == "7\n17\n","A sandboxed process should get the processor-time limit (soft 7, hard 17): \(limits)")
+    let (loop,note)=try runLimited(2,"while :; do :; done")
+    try require(loop.terminationReason == .uncaughtSignal && (loop.terminationStatus == SIGXCPU || loop.terminationStatus == SIGKILL),
+                "A busy loop should be stopped by the kernel at its limit (\(note), signal \(loop.terminationStatus))")
+    t.pass("sandboxed processes carry a processor-time limit the kernel enforces on its own")
 }
 
 /// With a real TeX Live (MacTeX's /Library/TeX/texbin, or BIVIO_REAL_TEXLIVE_BIN), each of

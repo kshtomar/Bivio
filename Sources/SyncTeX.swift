@@ -22,6 +22,8 @@ struct SyncTeX {
     func query(_ arguments:[String],workingDirectory:URL,pdf:URL)->[SyncRecord] {
         guard Sandbox.isAvailable else{return []}
         var sandbox=Sandbox();sandbox.readable=[workingDirectory,pdf.deletingLastPathComponent()];sandbox.executables=[binary]
+        // The watchdog below needs Bivio running; the processor-time limit doesn't.
+        sandbox.cpuSeconds=30
         let (tool,wrapped)=sandbox.wrap(binary,arguments)
         let process=Process();process.executableURL=tool;process.arguments=wrapped
         process.currentDirectoryURL=workingDirectory

@@ -114,6 +114,10 @@ final class Compiler {
     /// runs outside the sandbox, in TeX Live used from Terminal or another editor. nil: each
     /// build gets a fresh cache inside its own output folder.
     let texLiveData: URL?
+    /// Processor-time limit for each compiler process (see Sandbox.cpuSeconds). nil: the build's
+    /// timeout plus 60 seconds, so it never cuts short a build the timeout would allow, yet a
+    /// runaway compiler stops by itself even when Bivio isn't there to stop it.
+    var cpuSeconds: Int?
     private let lock = NSLock()
     private var process: Process?
     private var cancellationRequested=false
@@ -244,7 +248,9 @@ final class Compiler {
                     runs = [(engineTool, args), (engineTool, args)]
                 }
             }
-            var status: Int32 = 1, timedOut = false
+            let cpuLimit = cpuSeconds ?? Int(timeout.rounded(.up)) + 60
+            sandbox.cpuSeconds = cpuLimit
+            var status: Int32 = 1, timedOut = false, cpuExceeded = false
             for (executable, args) in runs {
                 let p = Process()
                 let (tool, wrapped) = sandbox.wrap(executable, args)
@@ -266,6 +272,8 @@ final class Compiler {
                 p.waitUntilExit()
                 lock.lock(); process = nil; let stop = cancellationRequested; lock.unlock()
                 status = p.terminationStatus
+                // Stopped by the kernel at the processor-time limit (SIGXCPU, then SIGKILL).
+                if !timedOut && !stop && p.terminationReason == .uncaughtSignal && (status == SIGXCPU || status == SIGKILL) { cpuExceeded = true }
                 if timedOut || stop || status != 0 { break }
             }
             lock.lock(); let stopRequested = cancellationRequested; lock.unlock()
@@ -279,6 +287,7 @@ final class Compiler {
                 log += "\n──────── TeX transcript (\(transcript.lastPathComponent)) ────────\n\n"+details
             }
             if timedOut { log += "\nCompilation stopped after \(Int(timeout)) seconds. Check for an infinite TeX loop or missing network access.\n" }
+            if cpuExceeded { log += "\nCompilation stopped after using \(cpuLimit) seconds of processor time. Check for an infinite TeX loop.\n" }
             let pdf = output.appendingPathComponent(main.deletingPathExtension().lastPathComponent + ".pdf")
             let exists=FileManager.default.fileExists(atPath:pdf.path)
             let readable = !timedOut && status == 0 && exists && (PDFDocument(url:pdf)?.pageCount ?? 0)>0
@@ -286,7 +295,7 @@ final class Compiler {
             // A build that finished before Stop landed keeps its successful result.
             let cancelled = stopRequested && !timedOut && !ok
             if cancelled { log += "\nCompilation stopped by request.\n" }
-            let failure:BuildFailure? = ok || cancelled ? nil : timedOut ? .timeout : status != 0 ? .compiler : !exists ? .missingPDF : .invalidPDF
+            let failure:BuildFailure? = ok || cancelled ? nil : timedOut || cpuExceeded ? .timeout : status != 0 ? .compiler : !exists ? .missingPDF : .invalidPDF
             if failure == .missingPDF {log += "\nThe compiler finished without producing a PDF.\n"}
             if failure == .invalidPDF {log += "\nThe compiler output is not a readable PDF.\n"}
             return BuildResult(success: ok, pdf: ok ? pdf : nil, log: log,

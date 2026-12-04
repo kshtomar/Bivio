@@ -30,6 +30,7 @@ Added after an audit on 2026-12-03. These build on the sandbox above.
 
 - **TeX Live's per-user folders are read-only to builds.** TeX Live searches `~/Library/texlive/<year>/texmf-config` and `texmf-var` (and `~/.texlive<year>/…`) before its own files, in every run, in Bivio or not. A document's Lua (LuaLaTeX) or a project's `latexmkrc` (Perl, run by latexmk) that could write there could plant a class or package that later runs *outside* the sandbox, in TeX Live used from Terminal or another editor. Builds can read those folders but not write them. LuaTeX's font cache and other writable TeX Live data go in a folder Bivio owns, `~/Library/Application Support/Bivio/TeXLive/<project>/texmf-var` (`TEXMFVAR` and `TEXMFCACHE`), one per project, so a file one project plants there is never seen by another. The first LuaLaTeX build of a project takes a few seconds longer while that cache fills. (`Compiler.texLiveData`, `Compiler.build`)
 - **No shared temporary folder.** The user's temporary folder (`/var/folders/…/T`) holds other apps' working files. Each build gets its own temporary folder inside its output (`TMPDIR`, `TMP`, `TEMP` point at it), which is removed when the build ends; the SyncTeX helper gets none. (`Sandbox.temporary`, `Compiler.build`)
+- **Runaway compiles stop on their own.** Each compiler process, and the SyncTeX helper, runs with a processor-time limit (`RLIMIT_CPU`: the build's timeout plus 60 seconds, 30 for SyncTeX), set just before the sandbox starts. The kernel enforces it, so a document stuck in an infinite loop stops even if Bivio quits, crashes or is killed while it compiles, and it also reaches programs latexmk starts. (`Sandbox.cpuSeconds`, `Compiler.build`)
 - **Rules name real paths.** Folders under `/var`, `/tmp` and `/etc` reach the sandbox profile, and the agent folder checks, as `/private/var/…`, `/private/tmp/…` and `/private/etc/…`: the only spelling the sandbox matches, and the one the forbidden-folder list uses. (`Sandbox.real`)
 
 ## Projects and agents
@@ -87,4 +88,5 @@ Report security issues privately through GitHub's private vulnerability reportin
 - a main document outside the project, links to outside files and a linked build folder are all ignored or refused
 - a document can't read or write the shared temporary folder, and a build's own temporary folder is removed afterwards
 - a folder granted under `/var` is really readable in the sandbox, and agents are refused `/etc`, `/private/etc` and `/var/db`
+- a runaway compile stops at its processor-time limit with nothing else stopping it
 - with TeX Live installed, LuaLaTeX's Lua and a project's `latexmkrc` can't write TeX Live's per-user folders, and a package one project plants in its TeX Live cache is invisible to another

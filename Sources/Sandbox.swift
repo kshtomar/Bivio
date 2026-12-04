@@ -44,6 +44,12 @@ struct Sandbox {
     /// shared temporary folder (NSTemporaryDirectory(), /var/folders/…/T) holds other apps' working
     /// files, so a run never gets it: with no folder here, it has no temporary folder at all.
     var temporary: URL?
+    /// Processor time each process of the run may use, in seconds (RLIMIT_CPU). The kernel sends
+    /// SIGXCPU at this limit and SIGKILL 10 seconds of processor time later. Unlike the caller's
+    /// wall-clock timeout, the limit travels with the process and its children (latexmk's
+    /// pdflatex, for example), so a document stuck in an infinite loop stops even if Bivio
+    /// quits, crashes or is killed while it runs. nil: no limit.
+    var cpuSeconds: Int?
 
     /// The real path, as the sandbox sees it (/var → /private/var, symbolic links resolved).
     /// Foundation's resolvingSymlinksInPath spells /private/var, /private/tmp and /private/etc as
@@ -111,12 +117,17 @@ struct Sandbox {
         return (lines.joined(separator: "\n"), parameters)
     }
 
-    /// sandbox-exec's path and arguments that run `executable args` inside this sandbox.
+    /// sandbox-exec's path and arguments that run `executable args` inside this sandbox. With
+    /// cpuSeconds, /bin/sh sets the limit and then execs sandbox-exec (the same process, so
+    /// terminate() still reaches the compiler); paths stay positional arguments, never shell text.
     func wrap(_ executable: URL, _ arguments: [String]) -> (URL, [String]) {
         let (text, parameters) = profile()
         var args = ["-p", text]
         for (i, value) in parameters.enumerated() { args += ["-D", "P\(i)=\(value)"] }
-        return (Sandbox.tool, args + [executable.path] + arguments)
+        args += [executable.path] + arguments
+        guard let cpuSeconds, cpuSeconds > 0 else { return (Sandbox.tool, args) }
+        let limit = "ulimit -S -t \(cpuSeconds) && ulimit -H -t \(cpuSeconds + 10) && exec \"$0\" \"$@\""
+        return (URL(fileURLWithPath: "/bin/sh"), ["-c", limit, Sandbox.tool.path] + args)
     }
 
     /// The environment for a sandboxed tool: the app's, without variables that change where
