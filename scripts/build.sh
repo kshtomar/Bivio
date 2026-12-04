@@ -77,7 +77,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>Bivio</string>
-<key>CFBundleIdentifier</key><string>io.github.kshtomar.bivio</string>
+<key>CFBundleIdentifier</key><string>local.bivio.editor</string>
 <key>CFBundleName</key><string>Bivio</string>
 <key>CFBundleDisplayName</key><string>Bivio</string>
 <key>CFBundlePackageType</key><string>APPL</string>

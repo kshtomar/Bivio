@@ -2,6 +2,7 @@ import Foundation
 
 func runProjectStorageTests(_ t: TestReport) throws {
     let fm = FileManager.default
+    try checkEarlierAppIDMigration(t)
     let root = t.folder.appendingPathComponent("legacy-project")
     let old = root.appendingPathComponent(".folio")
     let new = root.appendingPathComponent(".bivio")
@@ -69,4 +70,28 @@ func runProjectStorageTests(_ t: TestReport) throws {
     migrateRenamedApp(oldSupport: oldSupport, newSupport: newSupport, oldSettings: ["fontName": "Courier"], prefs: prefs)
     try require(fm.fileExists(atPath: oldSupport.path) && prefs.string(forKey: "fontName") == "Menlo", "The migration should run only once")
     t.pass("LaTeX Workbench's support folder and settings move to Bivio once, keeping Bivio's own settings")
+}
+
+/// Settings saved under the earlier app ID (io.github.<account>.bivio) are found by file name and
+/// copied to the current ID once, without overwriting what the current ID already has.
+private func checkEarlierAppIDMigration(_ t: TestReport) throws {
+    let fm = FileManager.default
+    let preferences = t.folder.appendingPathComponent("Preferences")
+    try? fm.removeItem(at: preferences)
+    try fm.createDirectory(at: preferences, withIntermediateDirectories: true)
+    for name in ["io.github.someone.bivio.plist", "io.github.someone.other.plist", "local.bivio.editor.plist", "com.example.bivio.plist"] {
+        try Data().write(to: preferences.appendingPathComponent(name))
+    }
+    try require(earlierAppIDSettingsDomains(in: preferences) == ["io.github.someone.bivio"], "Only io.github.<account>.bivio settings count as Bivio's earlier ID: \(earlierAppIDSettingsDomains(in: preferences))")
+    let suite = "local.bivio.editor.tests.migration"
+    UserDefaults().removePersistentDomain(forName: suite)
+    guard let prefs = UserDefaults(suiteName: suite) else { try require(false, "Test settings store"); return }
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    prefs.set("kept", forKey: "fontName")
+    migrateEarlierAppIDSettings([["fontName": "old", "lastProject": "/p", "migratedFromLaTeXWorkbench": true]], prefs: prefs)
+    try require(prefs.string(forKey: "fontName") == "kept" && prefs.string(forKey: "lastProject") == "/p" && prefs.bool(forKey: "migratedFromLaTeXWorkbench"),
+                "Earlier settings fill in what's missing without overwriting current ones, including the Workbench flag")
+    migrateEarlierAppIDSettings([["lastProject": "/other"]], prefs: prefs)
+    try require(prefs.string(forKey: "lastProject") == "/p", "The earlier-ID migration runs only once")
+    t.pass("settings from the earlier app ID are found by name and copied once, without overwriting current ones")
 }

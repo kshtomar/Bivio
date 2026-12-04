@@ -83,6 +83,20 @@ func isInsideProject(_ file: URL, root: URL) -> Bool {
 /// (package cache, installed packages, example copies) moves to Bivio's, unless Bivio already has
 /// one, and the old settings are copied without replacing any Bivio already has. Paths that
 /// pointed into the old folder are rewritten. Runs once.
+/// Settings domains saved by Bivio under its earlier app IDs, io.github.<account>.bivio. The app ID is
+/// now local.bivio.editor; macOS keeps settings per ID, so the earlier ones are found by name in the
+/// user's Preferences folder (no account name needs to appear here) and copied once.
+func earlierAppIDSettingsDomains(in preferences: URL) -> [String] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: preferences.path)) ?? []
+    return names.filter { $0.hasPrefix("io.github.") && $0.hasSuffix(".bivio.plist") }.map { String($0.dropLast(".plist".count)) }.sorted()
+}
+/// Copies settings from earlier app IDs that the current one doesn't have yet. Runs once.
+func migrateEarlierAppIDSettings(_ domains: [[String: Any]], prefs: UserDefaults) {
+    guard !prefs.bool(forKey: "migratedFromEarlierAppID") else { return }
+    for domain in domains { for (key, value) in domain where prefs.object(forKey: key) == nil { prefs.set(value, forKey: key) } }
+    prefs.set(true, forKey: "migratedFromEarlierAppID")
+}
+
 func migrateRenamedApp(oldSupport old: URL, newSupport new: URL, oldSettings: [String: Any]?, prefs: UserDefaults) {
     let fm = FileManager.default
     guard !prefs.bool(forKey: "migratedFromLaTeXWorkbench") else { return }

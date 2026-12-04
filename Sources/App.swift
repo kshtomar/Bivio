@@ -156,6 +156,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
 
     func migrateFromLaTeXWorkbench() {
         guard AppController.testRoot == nil else{return}
+        // First the settings saved under Bivio's earlier app ID (they are newer than LaTeX Workbench's
+        // and include its "already migrated" flag, so stale Workbench settings never come back).
+        let preferences=fm.urls(for:.libraryDirectory,in:.userDomainMask)[0].appendingPathComponent("Preferences")
+        migrateEarlierAppIDSettings(earlierAppIDSettingsDomains(in:preferences).compactMap{UserDefaults.standard.persistentDomain(forName:$0)},prefs:prefs)
         migrateRenamedApp(oldSupport:fm.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LaTeX Workbench"),
                           newSupport:support,oldSettings:UserDefaults.standard.persistentDomain(forName:"local.latexworkbench.editor"),prefs:prefs)
     }
@@ -186,10 +190,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             } else if let path = prefs.string(forKey:"lastProject") {
                 if fm.fileExists(atPath:path) {openProject(URL(fileURLWithPath:path))} else {openExample("Welcome")}
             } else { openExample("Welcome") }
-            let suffix=Bundle.main.bundleIdentifier?.split(separator:".").last.map(String.init) ?? "editor"
+            // Always Agent/bivio.sock (where the MCP server looks), whatever the app's ID.
             let socketPath: String
             if let i=args.firstIndex(of:"--agent-socket"),args.count>i+1 {socketPath=args[i+1]}
-            else {socketPath=support.appendingPathComponent("Agent/\(suffix).sock").path}
+            else {socketPath=support.appendingPathComponent("Agent/bivio.sock").path}
             do {agentBridge=try BivioAgentBridge(app:self,path:socketPath)}
             catch {fputs("Bivio agent bridge: \(error.localizedDescription)\n",stderr)}
             window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
