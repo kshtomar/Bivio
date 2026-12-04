@@ -73,7 +73,9 @@ final class FileActionTestRunner {
             let row=app.sidebarRow(for:pdf)!
             let menu=app.fileContextMenu(for:row)!
             try require(menu.items.contains{$0.title == "Rename…"} && menu.items.contains{$0.title == "File Info…"},"PDF menu missing requested actions")
-            try require(menu.items.filter{!$0.isSeparatorItem}.allSatisfy{($0.representedObject as? URL)?.path == pdf.path},"Menu targeted selected source instead of clicked PDF")
+            // The file's own actions come first (New File/Folder and the File menu items follow).
+            let fileActions=menu.items.prefix{$0.title != "New File"}.filter{!$0.isSeparatorItem}
+            try require(!fileActions.isEmpty && fileActions.allSatisfy{($0.representedObject as? URL)?.path == pdf.path},"Menu targeted selected source instead of clicked PDF")
             try require(app.current == current && app.editor.string == source,"Context menu disturbed active source")
             record("right-click menu targets the clicked PDF while source remains unchanged")
             let document=PDFDocument(url:pdf)!

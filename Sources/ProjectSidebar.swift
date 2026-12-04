@@ -120,10 +120,12 @@ extension AppController {
         return cell
     }
 
-    func beginProjectCreation(folder:Bool) {
+    /// Starts naming a new file or folder in `chosen`, or else in the selected folder (or the
+    /// selected file's folder), or else at the top of the project.
+    func beginProjectCreation(folder:Bool,in chosen:URL?=nil) {
         guard let project,saveCurrent() else{return}
         let selected=sidebarRows.indices.contains(fileTable.selectedRow) ? sidebarRows[fileTable.selectedRow] : nil
-        let parent=selected.map{$0.directory ? $0.url : $0.url.deletingLastPathComponent()} ?? project
+        let parent=chosen ?? selected.map{$0.directory ? $0.url : $0.url.deletingLastPathComponent()} ?? project
         showEditorTab();pendingCreation=PendingProjectCreation(parent:parent,folder:folder)
         var ancestor=parent
         while isInsideProject(ancestor,root:project) {expandedFolders.insert(ancestor.path);ancestor=ancestor.deletingLastPathComponent()}

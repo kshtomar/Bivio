@@ -12,55 +12,87 @@ final class ProjectFileTable:NSTableView {
         if event.keyCode == 123 || event.keyCode == 124 {navigateFolder?(event.keyCode == 124);return}
         super.keyDown(with:event)
     }
+    /// Dragging rows within Bivio moves them; dragging them out to Finder or another app copies, so
+    /// a file never leaves the project by accident.
+    static func dragOperations(for context:NSDraggingContext)->NSDragOperation {context == .outsideApplication ? .copy : .move}
+    override func draggingSession(_ session:NSDraggingSession,sourceOperationMaskFor context:NSDraggingContext)->NSDragOperation {
+        ProjectFileTable.dragOperations(for:context)
+    }
+    /// Right click on a row, or on the empty area below them (row -1).
     override func menu(for event:NSEvent)->NSMenu? {
-        let row=self.row(at:convert(event.locationInWindow,from:nil))
-        guard row>=0 else{return nil}
-        return contextMenuForRow?(row)
+        contextMenuForRow?(self.row(at:convert(event.locationInWindow,from:nil)))
     }
 }
 
 enum ProjectFileError:LocalizedError {
-    case invalidName,extensionChanged(String),alreadyExists,building
+    case invalidName,extensionChanged(String),alreadyExists,building,cannotMove,nameTaken(String,String)
     var errorDescription:String? {
         switch self {
         case .invalidName:return "Enter a filename without slashes, colons, or a leading dot."
         case .extensionChanged(let ext):return "Keep the .\(ext) extension so this file remains the same type."
         case .alreadyExists:return "A file with that name already exists. Choose another name."
         case .building:return "Wait for the current compilation to finish, then try again."
+        case .cannotMove:return "That can't be moved there: items move only within the project, and a folder can't go inside itself."
+        case .nameTaken(let name,let folder):return "Nothing was moved: \(name) is already in \(folder)."
         }
     }
 }
 
 extension AppController {
+    /// The Files sidebar's right-click menu: actions for the file or folder clicked (none for the
+    /// empty area), New File and New Folder in that folder (the top of the project for the empty
+    /// area), then every other item of the menu bar's File menu, copied from it so the two always
+    /// match. Items are enabled as in the menu bar (validateMenuItem).
     func fileContextMenu(for row:Int)->NSMenu? {
-        guard sidebarRows.indices.contains(row),!sidebarRows[row].pending else{return nil}
-        let entry=sidebarRows[row],file=entry.url,menu=NSMenu()
-        func item(_ title:String,_ action:Selector,enabled:Bool=true) {
-            let entry=NSMenuItem(title:title,action:action,keyEquivalent:"")
-            entry.target=self;entry.representedObject=file;entry.isEnabled=enabled;menu.addItem(entry)
+        guard let project else{return nil}
+        let entry=sidebarRows.indices.contains(row) ? sidebarRows[row] : nil
+        if entry?.pending == true {return nil}
+        let menu=NSMenu()
+        func item(_ title:String,_ action:Selector,_ object:URL) {
+            let item=NSMenuItem(title:title,action:action,keyEquivalent:"")
+            item.target=self;item.representedObject=object;menu.addItem(item)
         }
-        menu.autoenablesItems=false
-        if entry.directory {
-            item("Reveal in Finder",#selector(contextReveal(_:)))
-            item("Copy Path",#selector(contextCopyPath(_:)))
-            item("Copy Relative Path",#selector(contextCopyRelativePath(_:)))
-            return menu
+        func separator() {if let last=menu.items.last,!last.isSeparatorItem {menu.addItem(.separator())}}
+        if let entry {
+            let file=entry.url
+            if entry.directory {
+                item("Reveal in Finder",#selector(contextReveal(_:)),file)
+                item("Copy Path",#selector(contextCopyPath(_:)),file)
+                item("Copy Relative Path",#selector(contextCopyRelativePath(_:)),file)
+            } else {
+                item("Open",#selector(contextOpen(_:)),file)
+                item("Open With Default App",#selector(contextOpenExternal(_:)),file)
+                separator()
+                item("Rename…",#selector(contextRename(_:)),file)
+                item("Duplicate",#selector(contextDuplicate(_:)),file)
+                if file.pathExtension.lowercased() == "tex" {item("Set as Main Document",#selector(contextSetMain(_:)),file)}
+                separator()
+                item("Copy Path",#selector(contextCopyPath(_:)),file)
+                item("Copy Relative Path",#selector(contextCopyRelativePath(_:)),file)
+                item("Reveal in Finder",#selector(contextReveal(_:)),file)
+                item("File Info…",#selector(contextInfo(_:)),file)
+                separator()
+                item("Delete",#selector(contextDelete(_:)),file)
+            }
+            separator()
         }
-        item("Open",#selector(contextOpen(_:)))
-        item("Open With Default App",#selector(contextOpenExternal(_:)))
-        menu.addItem(.separator())
-        item("Rename…",#selector(contextRename(_:)),enabled:!isBuilding)
-        item("Duplicate",#selector(contextDuplicate(_:)))
-        if file.pathExtension.lowercased() == "tex" {item("Set as Main Document",#selector(contextSetMain(_:)),enabled:!isBuilding)}
-        menu.addItem(.separator())
-        item("Copy Path",#selector(contextCopyPath(_:)))
-        item("Copy Relative Path",#selector(contextCopyRelativePath(_:)))
-        item("Reveal in Finder",#selector(contextReveal(_:)))
-        item("File Info…",#selector(contextInfo(_:)))
-        menu.addItem(.separator())
-        item("Delete",#selector(contextDelete(_:)),enabled:!isBuilding)
+        let folder=entry.map{$0.directory ? $0.url : $0.url.deletingLastPathComponent()} ?? project
+        item("New File",#selector(contextNewFile(_:)),folder)
+        item("New Folder",#selector(contextNewFolder(_:)),folder)
+        if let fileMenu=NSApp.mainMenu?.items.first(where:{$0.submenu?.title == "File"})?.submenu {
+            separator()
+            for original in fileMenu.items {
+                if original.isSeparatorItem {separator();continue}
+                if original.action == #selector(newFile) || original.action == #selector(newFolder) {continue}
+                if let copy=original.copy() as? NSMenuItem {menu.addItem(copy)}
+            }
+        }
+        while menu.items.last?.isSeparatorItem == true {menu.removeItem(at:menu.items.count-1)}
         return menu
     }
+    /// New File and New Folder from the right-click menu, in the folder it was opened on.
+    @objc func contextNewFile(_ sender:NSMenuItem) {beginProjectCreation(folder:false,in:contextFile(sender))}
+    @objc func contextNewFolder(_ sender:NSMenuItem) {beginProjectCreation(folder:true,in:contextFile(sender))}
     func contextFile(_ sender:NSMenuItem)->URL? {sender.representedObject as? URL}
     @objc func contextOpen(_ sender:NSMenuItem) {if let file=contextFile(sender) {selectFile(file)}}
     @objc func contextOpenExternal(_ sender:NSMenuItem) {if let file=contextFile(sender) {NSWorkspace.shared.open(file)}}

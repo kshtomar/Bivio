@@ -32,15 +32,17 @@ The app does not currently contain a ChatGPT panel or microphone. You can keep t
 
 ## File actions
 
-Right click any file in Files for Open, Open With Default App, Rename, Duplicate, Copy Path, Copy Relative Path, Reveal in Finder, File Info, and Delete. Delete acts at once, without a confirmation, and moves the file to the Trash, so it can be put back from there. Deleting the open file discards its unsaved edits; deleting the main document makes another .tex file the main document. TeX files also offer Set as Main Document. File Info shows size, creation/modification dates, type and full path, plus available PDF metadata and page count.
+Right click anywhere in Files for the same items as the File menu, plus New File and New Folder in the folder you clicked (or the file's folder, or the top of the project on the empty area). On a file, the menu also has Open, Open With Default App, Rename, Duplicate, Copy Path, Copy Relative Path, Reveal in Finder, File Info, and Delete. Delete acts at once, without a confirmation, and moves the file to the Trash, so it can be put back from there. Deleting the open file discards its unsaved edits; deleting the main document makes another .tex file the main document. TeX files also offer Set as Main Document. File Info shows size, creation/modification dates, type and full path, plus available PDF metadata and page count.
 
 Renaming preserves the extension (adds it if omitted), rejects existing destinations, and updates the open source/main-document/export references. Pending source edits are saved first. Renaming a main TeX document recompiles it; future exports use its new stem. References inside TeX, such as `\input{chapter}`, must be updated manually when an included file is renamed. Renaming an exported PDF does not rename its TeX source; future exports still use the main TeX filename. Duplicate copies the file beside the original with a unique name.
+
+**Drag to move.** Drag a file or folder in Files onto a folder to move it there, onto a file to move it beside that file, or below the last row to move it to the top of the project. The open file, the main document and the exported PDF follow, as with a rename; references inside TeX such as `\input{chapter}` are not rewritten. A folder can't go into itself, nothing replaces a file or folder of the same name (Bivio says which one is in the way), and moves wait while a build runs. Dragging an item out to Finder copies it; it never leaves the project.
 
 ## Files and recovery
 
 - Source files stay in the project folder you opened.
 - Each saved file's preceding version is stored in `.bivio/backups/`, mirroring its relative path. This is a single previous version, not full history.
-- Temporary builds and logs live in `.bivio/builds/`. Older builds are pruned, while the currently displayed successful build is retained.
+- Temporary builds and logs live in `.bivio/builds/`. Older builds are pruned, while the currently displayed successful build is retained. **Build → Delete Old Builds…** deletes all the others when you choose, after saying how many there are and how much space they take; the build in the preview is kept, so the PDF and source ↔ PDF navigation keep working.
 - `.bivio/project.json` remembers the main document. Older `.folio` project data migrates automatically on opening; settings and recovery files are preserved, and conflicting files are never overwritten.
 - Bivio's package cache and writable example copies live in `~/Library/Application Support/Bivio/`.
 - If the current file changed externally while you have unsaved edits, Bivio asks whether to reload or save your edits separately instead of silently overwriting it.

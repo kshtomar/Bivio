@@ -1,5 +1,9 @@
 # Bivio validation
 
+## Files sidebar: drag to move, right-click menu, deleting old builds
+
+New suite: `files` (16, window). Through the table's real drag-and-drop data source: moving a file onto a folder, dropping on or beside a file or below the last row, refusing drags from outside the sidebar, moving within and copying out, a moved folder carrying the open file and staying expanded, a moved main document staying the main document in `.bivio/project.json`, and a name clash leaving both files untouched with a message naming the folder. The right-click menu on a file, a folder and the empty area holds every File menu item once, and New Folder goes into the folder clicked. Build → Delete Old Builds asks first, deletes nothing on Cancel, and keeps only the build in the preview. A full `--all` run passed all 29 suites (478 checks).
+
 ## Hang diagnostics, named queues and the agent bridge
 
 Bivio's background work now runs on named serial queues (`Bivio.build`, `Bivio.syncTeX`, `Bivio.agentBridge`, `Bivio.packages`, `Bivio.symbols`, `Bivio.previews`), the agent bridge is event driven with at most 16 open connections, and a watchdog on its own thread writes reports to `~/Library/Logs/Bivio`. New suite: `diagnostics` (9, window): neutral queue names; a thread-count report with the thread table and `sample` call stacks; a report written while the main thread was blocked for 3.5 s; pruning to the newest 10; and 40 idle agent connections holding no threads while a real request is still answered. The app ID is now `local.bivio.editor`, with settings from the earlier ID copied once (`project-storage`).

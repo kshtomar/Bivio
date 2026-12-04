@@ -42,6 +42,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var agentBridge:BivioAgentBridge?
     /// Answers "may an agent open this folder?" instead of asking the user (tests only).
     var agentProjectApproval:((URL,@escaping (Bool)->Void)->Void)?
+    /// Answers Build → Delete Old Builds' confirmation (count, bytes) instead of asking (tests only).
+    var confirmBuildCleanup:((Int,Int64)->Bool)?
     var agentBuildGeneration=0
 
     let editor = LatexEditor()
@@ -241,6 +243,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         addMenu(build,"Recompile",#selector(compileAction),"\r");compileMenuItem=build.items.last;compileMenuItem.representedObject="compile"
         auto.target=self;auto.action=#selector(toggleAutoCompile);build.addItem(auto)
         addMenu(build,"Stop Compilation",#selector(cancelBuild),".");stopMenuItem=build.items.last;stopMenuItem.isEnabled=false
+        build.addItem(.separator())
+        addMenu(build,"Delete Old Builds…",#selector(deleteOldBuilds),"")
         let view=NSMenu(title:"View");let vi=NSMenuItem();vi.title="View";vi.submenu=view;menu.insertItem(vi,at:3)
         addMenu(view,"Zoom In",#selector(zoomIn),"+")
         addMenu(view,"Zoom Out",#selector(zoomOut),"-")
@@ -305,6 +309,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         header.heightAnchor.constraint(equalToConstant:headerHeight).isActive=true
         fileTable.contextMenuForRow={ [weak self] row in self?.fileContextMenu(for:row) }
         fileTable.navigateFolder={ [weak self] expand in self?.navigateSidebarFolder(expand:expand) }
+        configureSidebarDragAndDrop()
         let fs=NSScrollView();configureTable(fileTable);fs.documentView=fileTable;fs.hasVerticalScroller=true
         outlineButton=NSButton(title:"Outline",target:self,action:#selector(toggleOutline))
         outlineButton.bezelStyle = .inline;outlineButton.isBordered=false;outlineButton.alignment = .left
@@ -439,6 +444,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         logBox.isHidden=true
     }
     func numberOfRows(in tableView:NSTableView)->Int { tableView === fileTable ? sidebarRows.count : outline.count }
+    // Dragging rows of the Files sidebar (see SidebarMoves.swift); the outline doesn't drag.
+    func tableView(_ tableView:NSTableView,pasteboardWriterForRow row:Int)->NSPasteboardWriting? {
+        tableView === fileTable ? sidebarPasteboardWriter(row:row) : nil
+    }
+    func tableView(_ tableView:NSTableView,validateDrop info:NSDraggingInfo,proposedRow row:Int,proposedDropOperation operation:NSTableView.DropOperation)->NSDragOperation {
+        tableView === fileTable ? validateSidebarDrop(info,row:row,operation:operation) : []
+    }
+    func tableView(_ tableView:NSTableView,acceptDrop info:NSDraggingInfo,row:Int,dropOperation operation:NSTableView.DropOperation)->Bool {
+        tableView === fileTable && acceptSidebarDrop(info,row:row,operation:operation)
+    }
     func tableView(_ tableView:NSTableView,heightOfRow row:Int)->CGFloat {
         tableView === fileTable && sidebarRows.indices.contains(row) && sidebarRows[row].pending && pendingCreation?.error != nil ? 53 : 31
     }
