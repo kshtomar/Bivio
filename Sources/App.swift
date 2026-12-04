@@ -361,6 +361,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         pdf.autoScales=true; pdf.displayMode = .singlePageContinuous; pdf.displayDirection = .vertical
         pdf.backgroundColor = .underPageBackgroundColor
         pdf.minScaleFactor=CGFloat(Tuning.Preview.zoomRange.lowerBound);pdf.maxScaleFactor=CGFloat(Tuning.Preview.zoomRange.upperBound)
+        // A pinch or other manual zoom turns PDFKit's fitting off. Remember that, so the next build
+        // keeps the chosen zoom instead of snapping back to fit, and Fit PDF to Window brings it back.
+        NotificationCenter.default.addObserver(forName:.PDFViewScaleChanged,object:pdf,queue:.main){[weak self] _ in
+            guard let self,self.zoomFit,!self.pdf.autoScales else{return}
+            self.zoomFit=false
+        }
         pdf.onNavigateToSource={ [weak self] page,point in self?.navigateToSource(page:page,point:point) }
         pdf.toolTip="Triple click the PDF to jump to its LaTeX source"
         pdf.setAccessibilityLabel("Compiled PDF preview")
@@ -825,7 +831,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     @objc func toggleLog() {setLogVisible(!logVisible)}
     @objc func zoomIn(){zoomFit=false;pdf.autoScales=false;pdf.zoomIn(nil)}
     @objc func zoomOut(){zoomFit=false;pdf.autoScales=false;pdf.zoomOut(nil)}
-    @objc func fitPDF(){zoomFit=true;pdf.autoScales=true}
+    /// Fit PDF to Window. Turning automatic scaling off and on again makes PDFKit refit even when it
+    /// believes it is already fitting; setting it to true alone does nothing in that case.
+    @objc func fitPDF(){zoomFit=true;pdf.autoScales=false;pdf.autoScales=true}
     @objc func revealProject(){if let project=project{NSWorkspace.shared.activateFileViewerSelecting([project])}}
     func openExample(_ name:String) {
         guard saveCurrent() else{return}

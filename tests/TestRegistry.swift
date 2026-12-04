@@ -27,6 +27,7 @@ struct TestSuite {
 let sharedTestFiles = ["Sources/main.swift", "Sources/Tuning.swift", "tests/TestKit.swift", "tests/TestRegistry.swift", "scripts/build.sh", "scripts/test-changed.sh"]
 
 let testSuites: [TestSuite] = [
+    TestSuite(name:"preview",file:"tests/PreviewTests.swift",covers:["Sources/SyncTeX.swift","Sources/App.swift"],kind:.window(runPreviewTests)),
     TestSuite(name:"tuning",file:"tests/TuningTests.swift",covers:["Sources/Tuning.swift","README.md","SECURITY.md","MCP/server.mjs","MCP/client.mjs","MCP/build.mjs"],kind:.window(runTuningTests)),
     TestSuite(name:"build-failures",file:"tests/BuildFailureTests.swift",covers:["Sources/BuildDiagnostics.swift","Sources/Compiler.swift","Sources/App.swift","Sources/AgentAPI.swift"],kind:.window(runBuildFailureTests)),
     TestSuite(name:"spelling",file:"tests/SpellingTests.swift",covers:["Sources/Spelling.swift","Sources/Editor.swift","Sources/App.swift"],kind:.window(runSpellingTests)),

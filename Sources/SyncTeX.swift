@@ -68,6 +68,30 @@ struct SyncTeX {
 final class SyncPDFView:PDFView {
     var onNavigateToSource:((PDFPage,NSPoint)->Void)?
     private var mouseMonitor:Any?
+
+    /// Every PDF shown here first has its pages marked as not being forms. On current macOS (seen
+    /// on 27.2), PDFKit runs Vision document recognition on each page that becomes visible, to find fillable
+    /// form fields. A compiled LaTeX document is never a paper form, and the work is costly: each
+    /// request blocks a worker thread while it waits its turn, and auto-compile replaces the PDF
+    /// faster than the requests finish. Over a long session they used up the process's 64 worker
+    /// threads, and Bivio hung when quitting needed one more (hang report, 2026-12-04).
+    override var document:PDFDocument? {
+        get {super.document}
+        set {
+            if let newValue {SyncPDFView.skipFormDetection(newValue)}
+            super.document=newValue
+        }
+    }
+    /// Marks each page as already checked and not a form candidate. These page properties aren't
+    /// public API, so each is set only where the page answers to it; elsewhere nothing changes.
+    static func skipFormDetection(_ document:PDFDocument) {
+        let candidate=NSSelectorFromString("setCandidateForFormDetection:"),performed=NSSelectorFromString("setDidPerformFormDetection:")
+        for index in 0..<document.pageCount {
+            guard let page=document.page(at:index) else{continue}
+            if page.responds(to:candidate) {page.setValue(false,forKey:"candidateForFormDetection")}
+            if page.responds(to:performed) {page.setValue(true,forKey:"didPerformFormDetection")}
+        }
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let monitor=mouseMonitor {NSEvent.removeMonitor(monitor);mouseMonitor=nil}

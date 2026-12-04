@@ -1,5 +1,9 @@
 # Bivio validation
 
+## Preview hang and Fit PDF to Window
+
+A 0.4.9 hang report (Dec 4) showed every worker thread blocked in PDFKit's automatic form detection (`PDFPageAnalyzerV2` → Vision `VNRecognizeDocumentsRequest`), started each time the preview showed a new PDF; quitting then needed one more thread and hung. A standalone PDFKit program reproduced the pile-up with a 9-page report (24 → 59 threads after 60 fast swaps) and showed that marking pages `didPerformFormDetection` stops it (18 → 22; no Vision frames in a sample). New suite: `preview` (5, window): pages are marked before PDFKit sees them (a control run without the fix failed this check), 40 rapid swaps of the Sample Report don't pile up threads (a coarse guard), a manual zoom survives a rebuild, and Fit PDF to Window refits. A full `--all` run passed all 27 suites (452 checks).
+
 ## One settings file (Tuning.swift)
 
 Timings, limits and sizes moved into `Sources/Tuning.swift`, and the MCP server reads its share from the generated `MCP/tuning.json`. Behaviour is unchanged. New suite: `tuning` (11, window). It checks the values' relations, that the app and the bundled MCP server use them, and that the README, `SECURITY.md` and Help text quote the current values. A full `--all` run passed all 26 suites (447 checks), including `agent-bridge`, whose MCP integration tests run the bundled server. Found while testing, not changed: PDFKit resets the preview's zoom range to its defaults when a PDF loads, so the View menu's 25–400% zoom limits don't apply after the first PDF.
