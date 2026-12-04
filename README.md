@@ -16,7 +16,7 @@ Open `~/Applications/Bivio.app` in Finder, or search for Bivio with Spotlight.
 
 ## Edit, preview, and export
 
-Edits save after 0.8 seconds without typing. With **Build → Auto Compile** checked, saving triggers compilation and updates the PDF. Files changed by another editor or by an assistant are also detected and rebuilt. **⌘Enter** compiles manually; **⌘S** saves. **⌘F** opens native search. The **Insert** menu provides common LaTeX structures.
+Edits save after 0.4 seconds without typing. With **Build → Auto Compile** checked, saving triggers compilation and updates the PDF. Files changed by another editor or by an assistant are also detected and rebuilt. **⌘Enter** compiles manually; **⌘S** saves. **⌘F** opens native search. The **Insert** menu provides common LaTeX structures.
 
 Compiling only ever uses packages that are already installed; nothing is downloaded on its own. When a build needs packages that aren't installed, a bar above the PDF lists all of them (the app reads every `\documentclass`, `\usepackage` and `\RequirePackage` in the project, so you see the whole list at once) and flags names the compiler doesn't offer, which are usually misspellings. Click **Install** to download them and recompile. The included welcome project and sample report compile from the packages that ship with the app. There is no Offline switch any more: builds never go online, and installing only happens when you click Install. No source-upload service is used; compilation runs locally.
 

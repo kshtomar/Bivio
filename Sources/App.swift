@@ -81,6 +81,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var isBuilding = false
     var buildAgain = false
     var saveTimer: Timer?
+    /// How long after the last keystroke an edit is saved, and with Auto Compile on, compiled.
+    /// A compile usually takes well under a second now that it reuses the last build's .aux
+    /// files, so this wait was the larger part of the delay before the PDF updates.
+    static let autosaveDelay: TimeInterval = 0.4
     var highlightTimer: Timer?
     var pollTimer: Timer?
     var fingerprints: [String:String] = [:]
@@ -554,7 +558,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         highlightTimer?.invalidate(); highlightTimer=Timer.scheduledTimer(withTimeInterval:0.18,repeats:false){[weak self] _ in
             self?.editor.highlight(); self?.lineRuler?.needsDisplay=true; self?.updateOutline()
         }
-        saveTimer?.invalidate(); saveTimer=Timer.scheduledTimer(withTimeInterval:0.8,repeats:false){[weak self] _ in
+        saveTimer?.invalidate(); saveTimer=Timer.scheduledTimer(withTimeInterval:AppController.autosaveDelay,repeats:false){[weak self] _ in
             guard let self=self,self.saveCurrent() else{return}
             if self.auto.state == .on {self.requestBuild()}
         }
@@ -840,7 +844,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func welcomeExample(){openExample("Welcome")}
     @objc func sampleReportExample(){openExample("Sample Report")}
-    @objc func showHelp(){alert("Bivio Quick Start", "Open a folder or .tex file. Edits save locally after 0.8 seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project.")}
+    @objc func showHelp(){alert("Bivio Quick Start", "Open a folder or .tex file. Edits save locally after \(AppController.autosaveDelay) seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project.")}
     @objc func about(){
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
         alert("Bivio", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")
