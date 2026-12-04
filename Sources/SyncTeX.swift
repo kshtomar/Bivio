@@ -23,7 +23,7 @@ struct SyncTeX {
         guard Sandbox.isAvailable else{return []}
         var sandbox=Sandbox();sandbox.readable=[workingDirectory,pdf.deletingLastPathComponent()];sandbox.executables=[binary]
         // The watchdog below needs Bivio running; the processor-time limit doesn't.
-        sandbox.cpuSeconds=30
+        sandbox.cpuSeconds=Tuning.Compile.syncTeXProcessorSeconds
         let (tool,wrapped)=sandbox.wrap(binary,arguments)
         let process=Process();process.executableURL=tool;process.arguments=wrapped
         process.currentDirectoryURL=workingDirectory
@@ -33,7 +33,7 @@ struct SyncTeX {
         do {
             try process.run()
             let watchdog=DispatchWorkItem {if process.isRunning {process.terminate()}}
-            DispatchQueue.global().asyncAfter(deadline:.now()+5,execute:watchdog)
+            DispatchQueue.global().asyncAfter(deadline:.now()+Tuning.Compile.syncTeXTimeout,execute:watchdog)
             let data=output.fileHandleForReading.readDataToEndOfFile();process.waitUntilExit();watchdog.cancel()
             if CommandLine.arguments.contains("--sync-ui-test") {
                 let trace=arguments.joined(separator:"\n")+"\n---\n"+(String(data:data,encoding:.utf8) ?? "")

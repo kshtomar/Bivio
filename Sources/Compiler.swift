@@ -163,7 +163,7 @@ final class Compiler {
     /// engine reads its .aux, .toc, .out and similar files (read-only) on the first TeX pass, so
     /// when they come out unchanged it needs no second pass: about half the time of a build.
     /// When they do change (a new section, label or citation), it reruns as before.
-    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = 120, engine: TeXEngine = .builtin, project: URL? = nil, previous: URL? = nil) -> BuildResult {
+    func build(main: URL, output: URL, allowDownloads: Bool = false, timeout: Double = Tuning.Compile.timeout, engine: TeXEngine = .builtin, project: URL? = nil, previous: URL? = nil) -> BuildResult {
         let start = Date()
         do {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -248,7 +248,7 @@ final class Compiler {
                     runs = [(engineTool, args), (engineTool, args)]
                 }
             }
-            let cpuLimit = cpuSeconds ?? Int(timeout.rounded(.up)) + 60
+            let cpuLimit = cpuSeconds ?? Int(timeout.rounded(.up)) + Tuning.Compile.processorTimeMargin
             sandbox.cpuSeconds = cpuLimit
             var status: Int32 = 1, timedOut = false, cpuExceeded = false
             for (executable, args) in runs {
@@ -267,7 +267,7 @@ final class Compiler {
                 do {try p.run();process=p;lock.unlock()} catch {lock.unlock();throw error}
                 while p.isRunning {
                     if Date().timeIntervalSince(start) > timeout { timedOut = true; p.terminate(); break }
-                    Thread.sleep(forTimeInterval: 0.05)
+                    Thread.sleep(forTimeInterval: Tuning.Compile.checkInterval)
                 }
                 p.waitUntilExit()
                 lock.lock(); process = nil; let stop = cancellationRequested; lock.unlock()

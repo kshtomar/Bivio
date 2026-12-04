@@ -51,10 +51,10 @@ extension AppController {
                 guard let value=patch[key] else{return nil}
                 guard let n=value as? Double,n.isFinite,range.contains(n) else{throw AgentError("INVALID_ARGUMENT","Invalid \(key)")};return n
             }
-            if let size=try number("font_size",10...32) {guard size.rounded() == size else{throw AgentError("INVALID_ARGUMENT","Font size must be a whole point size")};appearance.fontSize=size}
+            if let size=try number("font_size",Double(Tuning.Editing.fontSizes.lowerBound)...Double(Tuning.Editing.fontSizes.upperBound)) {guard size.rounded() == size else{throw AgentError("INVALID_ARGUMENT","Font size must be a whole point size")};appearance.fontSize=size}
             if let scheme=patch["color_scheme"] {guard let scheme=scheme as? String,EditorPreferences.schemes.contains(scheme) else{throw AgentError("INVALID_ARGUMENT","Unknown color scheme")};appearance.scheme=scheme}
             if let spacing=try number("line_spacing",1...2) {guard [1,1.25,1.5,2].contains(spacing) else{throw AgentError("INVALID_ARGUMENT","Choose 1, 1.25, 1.5 or 2 for line spacing")};appearance.lineHeight=spacing}
-            let reading=try number("package_reading_size",10...32)
+            let reading=try number("package_reading_size",Double(Tuning.Editing.fontSizes.lowerBound)...Double(Tuning.Editing.fontSizes.upperBound))
             if let reading,reading.rounded() != reading {throw AgentError("INVALID_ARGUMENT","Reading size must be a whole point size")}
             func choice(_ key:String)throws->TeXEngine? {
                 guard let value=patch[key] else{return nil}
@@ -106,19 +106,19 @@ extension AppController {
         case "search_packages":
             guard let catalog else{throw AgentError("CATALOG_UNAVAILABLE","Package catalog unavailable")}
             let results=catalog.search(args["query"] as? String ?? "",topic:args["topic"] as? String)
-            let limit=max(1,min(100,args["limit"] as? Int ?? 20)),installed=packages.installedFiles()
+            let limit=max(1,min(Tuning.Agents.maxSearchResults,args["limit"] as? Int ?? Tuning.Agents.defaultSearchResults)),installed=packages.installedFiles()
             done(.success(["total":results.count,"packages":results.prefix(limit).map{agentPackage($0.package,installed:installed)}]))
         case "get_package":
             guard let catalog,let name=args["name"] as? String,let package=catalog.package(named:name) else{throw AgentError("NOT_FOUND","Package not found")}
             done(.success(agentPackage(package)))
         case "search_symbols":
             guard let library=symbolLibrary else{throw AgentError("SYMBOL_LIBRARY","Symbol library unavailable")}
-            let matches=library.search(args["query"] as? String ?? "",limit:max(1,min(100,args["limit"] as? Int ?? 20)))
+            let matches=library.search(args["query"] as? String ?? "",limit:max(1,min(Tuning.Agents.maxSearchResults,args["limit"] as? Int ?? Tuning.Agents.defaultSearchResults)))
             done(.success(["symbols":matches.map{agentSymbol(library.symbols[$0.index])},"catalog_count":library.symbols.count]))
         case "recognize_symbol":
-            guard let library=symbolLibrary,let raw=args["strokes"] as? [[[String:Double]]],!raw.isEmpty,raw.count<=32,raw.allSatisfy({!$0.isEmpty && $0.count<=2048}) else{throw AgentError("INVALID_ARGUMENT","Provide 1–32 strokes with 1–2048 points each")}
-            let strokes=try raw.map{stroke in try stroke.map{point -> InkPoint in guard let x=point["x"],let y=point["y"],x.isFinite,y.isFinite,abs(x)<=1_000_000,abs(y)<=1_000_000 else{throw AgentError("INVALID_ARGUMENT","Coordinates must be finite and within ±1000000")};return InkPoint(x:x,y:y)}}
-            let limit=max(1,min(50,args["limit"] as? Int ?? 10)),token=session
+            guard let library=symbolLibrary,let raw=args["strokes"] as? [[[String:Double]]],!raw.isEmpty,raw.count<=Tuning.Agents.maxStrokes,raw.allSatisfy({!$0.isEmpty && $0.count<=Tuning.Agents.maxPointsPerStroke}) else{throw AgentError("INVALID_ARGUMENT","Provide 1–\(Tuning.Agents.maxStrokes) strokes with 1–\(Tuning.Agents.maxPointsPerStroke) points each")}
+            let strokes=try raw.map{stroke in try stroke.map{point -> InkPoint in guard let x=point["x"],let y=point["y"],x.isFinite,y.isFinite,abs(x)<=Tuning.Agents.maxCoordinate,abs(y)<=Tuning.Agents.maxCoordinate else{throw AgentError("INVALID_ARGUMENT","Coordinates must be finite and within ±\(Int(Tuning.Agents.maxCoordinate))")};return InkPoint(x:x,y:y)}}
+            let limit=max(1,min(Tuning.Agents.maxSymbolMatches,args["limit"] as? Int ?? Tuning.Agents.defaultSymbolMatches)),token=session
             DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                 let matches=library.recognize(strokes,limit:limit)
                 DispatchQueue.main.async {guard let self else{return};guard self.session == token else{done(.failure(AgentError("SESSION_CHANGED","Project changed during recognition")));return};guard Date().timeIntervalSince1970<expires else{done(.failure(AgentError("TIMEOUT","Recognition deadline expired")));return}

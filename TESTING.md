@@ -1,5 +1,9 @@
 # Bivio validation
 
+## One settings file (Tuning.swift)
+
+Timings, limits and sizes moved into `Sources/Tuning.swift`, and the MCP server reads its share from the generated `MCP/tuning.json`. Behaviour is unchanged. New suite: `tuning` (11, window). It checks the values' relations, that the app and the bundled MCP server use them, and that the README, `SECURITY.md` and Help text quote the current values. A full `--all` run passed all 26 suites (447 checks), including `agent-bridge`, whose MCP integration tests run the bundled server. Found while testing, not changed: PDFKit resets the preview's zoom range to its defaults when a PDF loads, so the View menu's 25–400% zoom limits don't apply after the first PDF.
+
 ## Tab completion and snippet fields
 
 New suites: `snippets` (8, headless) and `snippets-ui` (19, window). A full `--all` run passed 24 of 25 suites (423 of 426 checks). The three failures are in `shortcuts`: the Command-B, Command-I and Command-/ checks that go through the live menu. They need the test window to be the key window. The Mac's screen was locked during the run, and an unmodified `main` build fails the same three checks under the same conditions. Rerun `shortcuts` with the screen unlocked before merging.

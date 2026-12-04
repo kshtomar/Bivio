@@ -70,11 +70,11 @@ extension AppController {
     func agentText(_ file:URL)->String? {
         guard agentTextExtensions.contains(file.pathExtension.lowercased()) else{return nil}
         if current?.standardizedFileURL.path == file.standardizedFileURL.path {return editor.string}
-        guard ((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)<=2_000_000 else{return nil}
+        guard ((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)<=Tuning.Agents.maxSourceBytes else{return nil}
         return try? String(contentsOf:file,encoding:.utf8)
     }
     func agentRead(_ file:URL)throws->[String:Any] {
-        guard let text=agentText(file),text.utf8.count<=2_000_000 else{throw AgentError("NOT_TEXT","Use get_file_info for binary files; source text is limited to 2 MB")}
+        guard let text=agentText(file),text.utf8.count<=Tuning.Agents.maxSourceBytes else{throw AgentError("NOT_TEXT","Use get_file_info for binary files; source text is limited to \(Tuning.Agents.maxSourceBytes/1_000_000) MB")}
         let active=current?.standardizedFileURL.path == file.standardizedFileURL.path
         return ["path":relative(file),"text":text,"sha256":agentDigest(text),"source":active ? "editor" : "disk","dirty":active && dirty,"session_id":session.uuidString,"revision":revision,"offset_encoding":"UTF-16"]
     }
@@ -91,7 +91,7 @@ extension AppController {
         guard session == token else{done(.failure(AgentError("SESSION_CHANGED","Project changed while compiling")));return}
         guard revision == expected else{done(.failure(AgentError("DOCUMENT_CHANGED","Source changed while compiling; read it again before retrying")));return}
         if !isBuilding && !buildAgain {done(.success(agentBuildResult()));return}
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.05){[weak self] in self?.agentWaitBuild(session:token,revision:expected,expires:expires,done:done)}
+        DispatchQueue.main.asyncAfter(deadline:.now()+Tuning.Agents.buildCheckInterval){[weak self] in self?.agentWaitBuild(session:token,revision:expected,expires:expires,done:done)}
     }
     func agentBuild(expires:Double,done:@escaping AgentReply)throws {
         try agentSafeSave();guard main != nil else{throw AgentError("NO_MAIN","Choose a main TeX document first")}
@@ -165,7 +165,7 @@ extension AppController {
             case "apply_edit":
                 let file=try agentProjectFile(args["path"] as? String)
                 guard let text=agentText(file),agentDigest(text) == (try string("expected_sha256")) else{throw AgentError("CONTENT_CONFLICT","File contents changed; call read_file again")}
-                guard let edits=args["edits"] as? [[String:Any]],!edits.isEmpty,edits.count<=1000 else{throw AgentError("INVALID_ARGUMENT","Provide 1–1000 UTF-16 edits")}
+                guard let edits=args["edits"] as? [[String:Any]],!edits.isEmpty,edits.count<=Tuning.Agents.maxEditsPerCall else{throw AgentError("INVALID_ARGUMENT","Provide 1–\(Tuning.Agents.maxEditsPerCall) UTF-16 edits")}
                 let ns=text as NSString
                 func validBoundary(_ index:Int)->Bool {
                     guard index>0,index<ns.length else{return true}
@@ -182,7 +182,7 @@ extension AppController {
                 for i in replacements.indices.dropFirst() where NSMaxRange(replacements[i-1].0)>replacements[i].0.location || replacements[i-1].0.location == replacements[i].0.location {throw AgentError("OVERLAPPING_EDITS","Edits must not overlap or share a start offset")}
                 let result=NSMutableString(string:text)
                 for (range,replacement) in replacements.reversed(){result.replaceCharacters(in:range,with:replacement)}
-                guard result.length<=2_000_000 else{throw AgentError("TOO_LARGE","Edited source exceeds 2 MB")}
+                guard result.length<=Tuning.Agents.maxSourceBytes else{throw AgentError("TOO_LARGE","Edited source exceeds \(Tuning.Agents.maxSourceBytes/1_000_000) MB")}
                 if current?.path != file.path {try agentSafeSave();selectFile(file)}
                 guard current?.path == file.path else{throw AgentError("OPEN_FAILED","Could not activate source file")}
                 editor.insertText(result as String,replacementRange:NSRange(location:0,length:(editor.string as NSString).length))
@@ -191,14 +191,14 @@ extension AppController {
             case "create_file":
                 let file=try agentProjectFile(try string("path"),exists:false)
                 guard agentTextExtensions.contains(file.pathExtension.lowercased()),!fm.fileExists(atPath:file.path) else{throw AgentError("ALREADY_EXISTS","Choose a new text-source filename")}
-                let content=args["text"] as? String ?? "";guard content.utf8.count<=2_000_000 else{throw AgentError("TOO_LARGE","Source exceeds 2 MB")}
+                let content=args["text"] as? String ?? "";guard content.utf8.count<=Tuning.Agents.maxSourceBytes else{throw AgentError("TOO_LARGE","Source exceeds \(Tuning.Agents.maxSourceBytes/1_000_000) MB")}
                 try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
                 try content.write(to:file,atomically:true,encoding:.utf8);refreshFiles();revision += 1
                 if let project=project {fingerprints=snapshot(project)}
                 done(.success(try agentRead(file)))
             case "compile":try agentBuild(expires:expires,done:done)
             case "cancel_build":cancelBuild();done(.success(agentState()))
-            case "get_build_log":done(.success(["build":agentBuildResult(),"log":String(savedLog.suffix(200_000))]))
+            case "get_build_log":done(.success(["build":agentBuildResult(),"log":String(savedLog.suffix(Tuning.Agents.maxBuildLogCharacters))]))
             case "export_pdf":
                 try agentAfterCurrentPDF(expires:expires,done:done){[self] in
                     let destination=try exportPDFFile();done(.success(["path":destination.path,"bytes":try fm.attributesOfItem(atPath:destination.path)[.size] ?? 0,"state":agentState()]))
@@ -227,7 +227,7 @@ extension AppController {
                 let fit=args["pdf_zoom"] as? String == "fit"
                 if let value=args["pdf_zoom"] {
                     guard pdf.document != nil else{throw AgentError("NO_PDF","Open or compile a PDF before changing its zoom")}
-                    if !fit {guard let scale=value as? Double,scale.isFinite,(0.25...4).contains(scale) else{throw AgentError("INVALID_ARGUMENT","pdf_zoom must be fit or a scale from 0.25 to 4")};zoom=scale}
+                    if !fit {guard let scale=value as? Double,scale.isFinite,Tuning.Preview.zoomRange.contains(scale) else{throw AgentError("INVALID_ARGUMENT","pdf_zoom must be fit or a scale from \(Tuning.Preview.zoomRange.lowerBound) to \(Tuning.Preview.zoomRange.upperBound)")};zoom=scale}
                 }
                 if args["build_log"] != nil && !(args["build_log"] is Bool) {throw AgentError("INVALID_ARGUMENT","build_log must be boolean")}
                 if args["auto"] != nil {try agentSafeSave()}
@@ -250,8 +250,8 @@ extension AppController {
                 guard let doc=viewingFile == nil ? pdf.document : lastGoodPDF.flatMap({PDFDocument(url:$0)}) else{throw AgentError("NO_PDF","Compile a document first")}
                 if let page=args["page"] as? Int {
                     guard page>0,let value=doc.page(at:page-1) else{throw AgentError("BAD_PAGE","Page is outside the PDF")}
-                    done(.success(["page":page,"text":String((value.string ?? "").prefix(500_000))]))
-                } else {done(.success(["pages":doc.pageCount,"text":String((doc.string ?? "").prefix(500_000))]))}
+                    done(.success(["page":page,"text":String((value.string ?? "").prefix(Tuning.Agents.maxPDFTextCharacters))]))
+                } else {done(.success(["pages":doc.pageCount,"text":String((doc.string ?? "").prefix(Tuning.Agents.maxPDFTextCharacters))]))}
             case "jump_to_pdf":
                 let file=try agentProjectFile(args["path"] as? String)
                 guard let text=agentText(file),let line=args["line"] as? Int else{throw AgentError("INVALID_ARGUMENT","Specify a text file and source line")}
@@ -275,7 +275,7 @@ extension AppController {
     func isTrustedProject(_ root:URL)->Bool {(prefs.stringArray(forKey:"trustedProjects") ?? []).contains(Sandbox.real(root))}
     func trustProject(_ root:URL) {
         let path=Sandbox.real(root)
-        prefs.set(Array(([path]+(prefs.stringArray(forKey:"trustedProjects") ?? []).filter{$0 != path}).prefix(200)),forKey:"trustedProjects")
+        prefs.set(Array(([path]+(prefs.stringArray(forKey:"trustedProjects") ?? []).filter{$0 != path}).prefix(Tuning.Projects.rememberedProjects)),forKey:"trustedProjects")
     }
     /// Folders an agent may never open or create a project in, even with the user's OK: the disk
     /// root, the home folder and the folders above it, system folders, hidden folders in the home

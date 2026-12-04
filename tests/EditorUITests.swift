@@ -42,9 +42,10 @@ final class UITestRunner {
         record("native app opens a local project and displays compiled PDF")
         let ns=app.editor.string as NSString;let range=ns.range(of:"Your next idea")
         app.editor.insertText("Autosave confirmed",replacementRange:range)
-        // The save (and auto-compile) is scheduled AppController.autosaveDelay (0.4 s) after the keystroke.
+        // The save (and auto-compile) is scheduled Tuning.Editing.autosaveDelay after the keystroke.
         let wait=app.saveTimer.map{$0.fireDate.timeIntervalSinceNow} ?? -1
-        if !(AppController.autosaveDelay == 0.4 && wait > 0.25 && wait <= 0.41) {fail("A keystroke should schedule the save 0.4 s later (scheduled in \(wait) s)");return}
+        let delay=Tuning.Editing.autosaveDelay
+        if !(wait > delay-0.15 && wait <= delay+0.01) {fail("A keystroke should schedule the save \(delay) s later (scheduled in \(wait) s)");return}
         waitFor({!self.app.dirty && !self.app.isBuilding && self.app.pdf.document?.string?.contains("Autosave confirmed") == true}){
             guard let disk=try? String(contentsOf:self.app.main!,encoding:.utf8),disk.contains("Autosave confirmed") else{self.fail("Edit was not saved to disk");return}
             self.record("editor input auto-saves and auto-compiles into the PDF")

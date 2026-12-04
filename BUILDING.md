@@ -23,6 +23,10 @@ On this Mac, the existing Codex runtime supplies the compiler bootstrap binary. 
 
 The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/Bivio.app`. Current app version: 0.4.8; local plugin/MCP version: 0.2.3. This personal build is ad-hoc signed; it is not a notarized public distribution.
 
+## Timings and limits
+
+Every timing, limit and size Bivio uses lives in `Sources/Tuning.swift`, grouped by area (editing, preview, projects, compile, packages, agents), each with a one-line reason. Change a value there and rebuild: the app, the sandbox limits and the MCP server all follow. The MCP server and its command-line client read the values they need from `MCP/tuning.json`, which `scripts/build.sh` writes from the freshly built app (`Bivio --print-tuning`) before bundling them; it is generated and ignored by git, so never edit it. The `tuning` test suite fails if the README, `SECURITY.md` or the Help text quote an outdated value, or if the bundled MCP server was built from different values. A change to `Tuning.swift` runs every suite.
+
 ## Test the affected behavior
 
 ```sh

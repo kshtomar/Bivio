@@ -102,7 +102,7 @@ final class PackageInstaller {
         // 2. Load it in a test document. Tectonic fetches bundle files it needs; any file still
         //    missing is traced to its package and fetched from CTAN, a few rounds at most.
         var result = tryLoading(file)
-        for _ in 0..<6 where !result.success {
+        for _ in 0..<Tuning.Packages.dependencyRounds where !result.success {
             let missing = notFoundFiles(in: result.log)
             var more: [CatalogPackage] = []
             for f in missing {
@@ -379,9 +379,9 @@ func diagnose(_ log: String, ctanFiles: Set<String>) -> LoadProblem {
 /// The checks a CTAN install applies to names, archives and their entries.
 enum InstallPolicy {
     /// Far above any TeX Live package archive the catalog lists; refuses absurd sizes.
-    static let maxArchiveBytes = 256 << 20
+    static let maxArchiveBytes = Tuning.Packages.maxArchiveBytes
     /// More than any real package needs (the largest dependency trees are a few dozen).
-    static let maxPackagesPerInstall = 60
+    static let maxPackagesPerInstall = Tuning.Packages.maxPackagesPerInstall
 
     /// True when the tex/ or fonts/ folder holds a Mach-O or ELF program.
     static func containsProgram(_ root: URL) -> Bool {
@@ -439,12 +439,12 @@ final class ArchiveDownload: NSObject, URLSessionDownloadDelegate {
     init(limit: Int64) { self.limit = limit }
 
     /// Saves the file at `url` to `destination`; returns why it failed, or nil.
-    func fetch(_ url: URL, to destination: URL, timeout: TimeInterval = 60) -> FetchFailure? {
+    func fetch(_ url: URL, to destination: URL, timeout: TimeInterval = Tuning.Packages.downloadIdleTimeout, total: TimeInterval = Tuning.Packages.downloadTotalTimeout) -> FetchFailure? {
         self.destination = destination
         let configuration = URLSessionConfiguration.ephemeral
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
         configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout * 5
+        configuration.timeoutIntervalForResource = total
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)

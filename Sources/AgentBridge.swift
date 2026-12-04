@@ -40,7 +40,7 @@ final class BivioAgentBridge {
                 var uid:uid_t=0,gid:gid_t=0
                 guard getpeereid(client,&uid,&gid) == 0,uid == getuid() else {Darwin.close(client);continue}
                 _=fcntl(client,F_SETFL,0)
-                var timeout=timeval(tv_sec:10,tv_usec:0)
+                var timeout=timeval(tv_sec:Tuning.Agents.requestReadTimeout,tv_usec:0)
                 _=setsockopt(client,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size))
                 var noSignal:Int32=1
                 _=setsockopt(client,SOL_SOCKET,SO_NOSIGPIPE,&noSignal,socklen_t(MemoryLayout<Int32>.size))
@@ -53,16 +53,16 @@ final class BivioAgentBridge {
     deinit {listener?.cancel()}
     private func readRequest(_ fd:Int32) {
         var data=Data(),buffer=[UInt8](repeating:0,count:8192)
-        while !data.contains(10),data.count<=4_194_304 {
+        while !data.contains(10),data.count<=Tuning.Agents.maxRequestBytes {
             let count=Darwin.read(fd,&buffer,buffer.count)
             if count<=0 {Darwin.close(fd);return}
             data.append(contentsOf:buffer.prefix(count))
         }
-        guard data.count<=4_194_304,let end=data.firstIndex(of:10),
+        guard data.count<=Tuning.Agents.maxRequestBytes,let end=data.firstIndex(of:10),
               let request=(try? JSONSerialization.jsonObject(with:data[..<end])) as? [String:Any],
               let id=request["id"] as? String,let method=request["method"] as? String,
               let params=request["params"] as? [String:Any] else {
-            send(fd,["error":["code":"INVALID_REQUEST","message":"Expected one newline-delimited JSON request (maximum 4 MiB)"]]);return
+            send(fd,["error":["code":"INVALID_REQUEST","message":"Expected one newline-delimited JSON request (maximum \(Tuning.Agents.maxRequestBytes >> 20) MiB)"]]);return
         }
         let expires=(request["expires_at"] as? Double) ?? 0
         DispatchQueue.main.async { [weak self] in

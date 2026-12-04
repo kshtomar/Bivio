@@ -81,10 +81,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var isBuilding = false
     var buildAgain = false
     var saveTimer: Timer?
-    /// How long after the last keystroke an edit is saved, and with Auto Compile on, compiled.
-    /// A compile usually takes well under a second now that it reuses the last build's .aux
-    /// files, so this wait was the larger part of the delay before the PDF updates.
-    static let autosaveDelay: TimeInterval = 0.4
     var highlightTimer: Timer?
     var pollTimer: Timer?
     var fingerprints: [String:String] = [:]
@@ -197,7 +193,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             do {agentBridge=try BivioAgentBridge(app:self,path:socketPath)}
             catch {fputs("Bivio agent bridge: \(error.localizedDescription)\n",stderr)}
             window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
-            pollTimer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in self?.pollFiles() }
+            pollTimer = Timer.scheduledTimer(withTimeInterval:Tuning.Projects.externalChangeCheckInterval,repeats:true) { [weak self] _ in self?.pollFiles() }
         } catch { alert("Could not start Bivio",error.localizedDescription) }
     }
     func setupMenu() {
@@ -364,7 +360,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         buildbar.heightAnchor.constraint(equalToConstant:headerHeight).isActive=true
         pdf.autoScales=true; pdf.displayMode = .singlePageContinuous; pdf.displayDirection = .vertical
         pdf.backgroundColor = .underPageBackgroundColor
-        pdf.minScaleFactor=0.25;pdf.maxScaleFactor=4
+        pdf.minScaleFactor=CGFloat(Tuning.Preview.zoomRange.lowerBound);pdf.maxScaleFactor=CGFloat(Tuning.Preview.zoomRange.upperBound)
         pdf.onNavigateToSource={ [weak self] page,point in self?.navigateToSource(page:page,point:point) }
         pdf.toolTip="Triple click the PDF to jump to its LaTeX source"
         pdf.setAccessibilityLabel("Compiled PDF preview")
@@ -474,7 +470,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             if let v=try? u.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey]) {
                 values[u.path]="\(v.contentModificationDate?.timeIntervalSince1970 ?? 0)-\(v.fileSize ?? 0)"
             }
-            if values.count >= 5000 {break}
+            if values.count >= Tuning.Projects.maxScannedFiles {break}
         }
         return values
     }
@@ -555,10 +551,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         guard !changing,notification.object as? NSTextView === editor else{return}
         dirty=true; revision += 1; fileTitle.stringValue=(current.map{relative($0)} ?? "Source")+" •"
         window.isDocumentEdited=true; status.stringValue="Editing…"
-        highlightTimer?.invalidate(); highlightTimer=Timer.scheduledTimer(withTimeInterval:0.18,repeats:false){[weak self] _ in
+        highlightTimer?.invalidate(); highlightTimer=Timer.scheduledTimer(withTimeInterval:Tuning.Editing.highlightDelay,repeats:false){[weak self] _ in
             self?.editor.highlight(); self?.lineRuler?.needsDisplay=true; self?.updateOutline()
         }
-        saveTimer?.invalidate(); saveTimer=Timer.scheduledTimer(withTimeInterval:AppController.autosaveDelay,repeats:false){[weak self] _ in
+        saveTimer?.invalidate(); saveTimer=Timer.scheduledTimer(withTimeInterval:Tuning.Editing.autosaveDelay,repeats:false){[weak self] _ in
             guard let self=self,self.saveCurrent() else{return}
             if self.auto.state == .on {self.requestBuild()}
         }
@@ -715,7 +711,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     func cleanupBuilds() {
         guard let project=project,let builds=try? projectBuildsFolder(in:project),let all=try? fm.contentsOfDirectory(at:builds,includingPropertiesForKeys:[.creationDateKey]) else{return}
         let sorted=all.sorted{((try? $0.resourceValues(forKeys:[.creationDateKey]).creationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys:[.creationDateKey]).creationDate) ?? .distantPast)}
-        for folder in sorted.dropFirst(12) where folder != lastGoodPDF?.deletingLastPathComponent() {try? fm.removeItem(at:folder)}
+        for folder in sorted.dropFirst(Tuning.Projects.keptBuilds) where folder != lastGoodPDF?.deletingLastPathComponent() {try? fm.removeItem(at:folder)}
     }
     func renderLog() {
         let text=NSMutableAttributedString(string:"")
@@ -844,7 +840,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func welcomeExample(){openExample("Welcome")}
     @objc func sampleReportExample(){openExample("Sample Report")}
-    @objc func showHelp(){alert("Bivio Quick Start", "Open a folder or .tex file. Edits save locally after \(AppController.autosaveDelay) seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project.")}
+    @objc func showHelp(){alert("Bivio Quick Start",AppController.quickStartText)}
+    /// Help → Quick Start. Quotes current values from Tuning, so it never goes out of date.
+    static var quickStartText:String {"Open a folder or .tex file. Edits save locally after \(Tuning.Editing.autosaveDelay) seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project."}
     @objc func about(){
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
         alert("Bivio", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")

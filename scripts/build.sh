@@ -45,6 +45,8 @@ cp Vendor/Tectonic/LICENSE "$RES/Licenses/Tectonic.txt"
 mkdir -p "$RES/Symbols"
 cp Vendor/Symbols/catalog.json Vendor/Symbols/templates.bin Vendor/Symbols/previews.png "$RES/Symbols/"
 cp Vendor/Symbols/ODbL-1.0.txt Vendor/Symbols/MIT-LICENSE-catalog.txt Vendor/Symbols/MIT-LICENSE-recognizer.txt Vendor/Symbols/UPSTREAM.md "$RES/Licenses/"
+# The MCP server's timings and limits come from Sources/Tuning.swift, through this file.
+"$APP/Contents/MacOS/Bivio" --print-tuning > MCP/tuning.json
 npm --prefix MCP run build
 mkdir -p "$RES/MCP"
 cp MCP/dist/server.mjs MCP/dist/call.mjs "$RES/MCP/"

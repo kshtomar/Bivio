@@ -7,6 +7,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+// Timings and limits come from Sources/Tuning.swift: scripts/build.sh writes them to tuning.json
+// (Bivio --print-tuning) and the build bundles them in. Edit Tuning.swift, not numbers here.
+import tuning from './tuning.json' with { type: 'json' };
+const {agents:A,editing:E,preview:P}=tuning;
 
 const arg = name => { const i=process.argv.indexOf(name); return i>=0 ? process.argv[i+1] : undefined; };
 const explicitSocket=arg('--socket') ?? process.env.LATEX_BIVIO_SOCKET;
@@ -24,11 +28,11 @@ function exchange(method,params,signal) {
     const abort=()=>finish(Object.assign(new Error('Request cancelled; an already-started app operation may continue.'),{code:'CANCELLED'}));
     signal?.addEventListener('abort',abort,{once:true});
     if(signal?.aborted){abort();return;}
-    socket.setTimeout(185000,()=>finish(Object.assign(new Error('Bivio did not respond before timeout. Inspect get_state before retrying a write.'),{code:'TIMEOUT'})));
-    socket.on('connect',()=>{connected=true;socket.write(JSON.stringify({id,method,params,expires_at:Date.now()/1000+180})+'\n');});
+    socket.setTimeout(A.replyWaitSeconds*1000,()=>finish(Object.assign(new Error('Bivio did not respond before timeout. Inspect get_state before retrying a write.'),{code:'TIMEOUT'})));
+    socket.on('connect',()=>{connected=true;socket.write(JSON.stringify({id,method,params,expires_at:Date.now()/1000+A.requestLifetimeSeconds})+'\n');});
     socket.on('data',chunk=>{
       received=Buffer.concat([received,chunk]);
-      if(received.length>8*1024*1024){finish(Object.assign(new Error('App response exceeds 8 MiB'),{code:'TOO_LARGE'}));return;}
+      if(received.length>A.maxResponseBytes){finish(Object.assign(new Error(`App response exceeds ${A.maxResponseBytes/1048576} MiB`),{code:'TOO_LARGE'}));return;}
       const newline=received.indexOf(10);if(newline<0)return;
       try {
         const reply=JSON.parse(received.subarray(0,newline).toString('utf8'));
@@ -48,8 +52,8 @@ async function callApp(method,params,signal) {
     // Only retry connections that failed before sending any operation.
     launching ??= run('/usr/bin/open',['-g','-a',appPath]).finally(()=>{launching=undefined;});
     await launching;
-    for(let attempt=0;attempt<40;attempt++){
-      await pause(250);
+    for(let attempt=0;attempt<Math.ceil(A.appLaunchWaitSeconds/A.appLaunchRetrySeconds);attempt++){
+      await pause(A.appLaunchRetrySeconds*1000);
       try{return await exchange(method,params,signal);}
       catch(next){if(!next.beforeConnect || !['ENOENT','ECONNREFUSED'].includes(next.code))throw next;}
     }
@@ -65,7 +69,7 @@ const settingsGuard={...session,expected_settings_sha256:hash.describe('Current 
 const engine=z.enum(['builtin','pdflatex','lualatex','xelatex']);
 const sourceSelection={...session,expected_sha256:hash,start_utf16:z.number().int().nonnegative(),length_utf16:z.number().int().nonnegative()};
 const editCommands=['bold','italic','comment','section','equation','figure','list','table','math','fraction','reference'];
-const settingsPatch=z.object({font_name:z.string().optional(),font_size:z.number().int().min(10).max(32).optional(),color_scheme:z.enum(['System','Light','Dark','Solarized Light','Solarized Dark']).optional(),line_spacing:z.union([z.literal(1),z.literal(1.25),z.literal(1.5),z.literal(2)]).optional(),package_reading_size:z.number().int().min(10).max(32).optional(),default_engine:engine.optional(),project_engine:engine.optional(),auto:z.boolean().optional(),show_page_number:z.boolean().optional()}).strict().refine(x=>Object.keys(x).length>0,'Provide a nonempty patch');
+const settingsPatch=z.object({font_name:z.string().optional(),font_size:z.number().int().min(E.minFontSize).max(E.maxFontSize).optional(),color_scheme:z.enum(['System','Light','Dark','Solarized Light','Solarized Dark']).optional(),line_spacing:z.union([z.literal(1),z.literal(1.25),z.literal(1.5),z.literal(2)]).optional(),package_reading_size:z.number().int().min(E.minFontSize).max(E.maxFontSize).optional(),default_engine:engine.optional(),project_engine:engine.optional(),auto:z.boolean().optional(),show_page_number:z.boolean().optional()}).strict().refine(x=>Object.keys(x).length>0,'Provide a nonempty patch');
 const tools=[
  ['get_settings','Read saved editor font, size, colors, spacing, page-badge visibility, package reading size, default/project compiler, shortcuts, valid choices and settings_sha256.',session,true],
  ['set_settings','Update a nonempty preferences patch against expected_settings_sha256. Appearance and default compiler are app-wide; project_engine applies only to the current project and may rebuild. Does not install packages or fonts.',{...settingsGuard,settings:settingsPatch},false],
@@ -73,10 +77,10 @@ const tools=[
  ['set_shortcut','Assign a key combination with duplicate/reserved-shortcut checks, clear it with empty key and modifiers, or reset_to_default. command all only supports reset. Key is lowercase ASCII or carriage return for Enter.',{...settingsGuard,command:z.enum(['all','compile',...editCommands]),key:z.string().max(1).optional(),modifiers:z.array(z.enum(['command','control','option','shift'])).max(4).optional(),reset_to_default:z.boolean().optional()},false],
  ['execute_latex_command','Apply a native formatting/snippet/comment action to an explicit UTF-16 selection in the current .tex buffer, guarded by its hash. Supports normal Undo and autosave. Use compile separately.',{...sourceSelection,command:z.enum(editCommands)},false],
  ['activate_view','Show Editor, Packages, Symbols, or Settings; optionally choose a Settings pane. Does not edit source.',{...session,view:z.enum(['editor','packages','symbols','settings']),pane:z.enum(['compilation','editor','shortcuts']).optional()},false],
- ['search_packages','Search the bundled package catalog offline by name, summary, content or topic; return metadata, imports and locally installed files. Does not download or install.',{...session,query:z.string().max(1000).optional(),topic:z.string().optional(),limit:positive.max(100).optional()},true],
+ ['search_packages','Search the bundled package catalog offline by name, summary, content or topic; return metadata, imports and locally installed files. Does not download or install.',{...session,query:z.string().max(A.maxQueryCharacters).optional(),topic:z.string().optional(),limit:positive.max(A.maxSearchResults).optional()},true],
  ['get_package','Read full metadata for an exact catalog package name returned by search_packages, including description, dependencies, imports and installed files.',{...session,name:z.string().min(1)},true],
- ['search_symbols','Search the offline Detexify symbol catalog by command or package. Returns stable symbol IDs, LaTeX commands, imports and text/math modes.',{...session,query:z.string().max(1000).optional(),limit:positive.max(100).optional()},true],
- ['recognize_symbol','Rank offline symbol matches for x/y stroke points (top-left origin, y increases down). No upload; distances are not probabilities. Recognition does not modify the drawing or source.',{...session,strokes:z.array(z.array(z.object({x:z.number().finite().min(-1000000).max(1000000),y:z.number().finite().min(-1000000).max(1000000)}).strict()).min(1).max(2048)).min(1).max(32),limit:positive.max(50).optional()},true],
+ ['search_symbols','Search the offline Detexify symbol catalog by command or package. Returns stable symbol IDs, LaTeX commands, imports and text/math modes.',{...session,query:z.string().max(A.maxQueryCharacters).optional(),limit:positive.max(A.maxSearchResults).optional()},true],
+ ['recognize_symbol','Rank offline symbol matches for x/y stroke points (top-left origin, y increases down). No upload; distances are not probabilities. Recognition does not modify the drawing or source.',{...session,strokes:z.array(z.array(z.object({x:z.number().finite().min(-A.maxCoordinate).max(A.maxCoordinate),y:z.number().finite().min(-A.maxCoordinate).max(A.maxCoordinate)}).strict()).min(1).max(A.maxPointsPerStroke)).min(1).max(A.maxStrokes),limit:positive.max(A.maxSymbolMatches).optional()},true],
  ['insert_symbol','Insert a catalog symbol at an explicit hash-checked UTF-16 selection in the current .tex buffer. Uses the native automatic math/context handling. Required package lines are returned by symbol lookup, never added or installed implicitly.',{...sourceSelection,symbol_id:z.string().min(1),format:z.enum(['automatic','command_only','inline_math']).optional()},false],
  ['get_state','Read live project, open file, dirty editor hash, selection, build status, PDF/export paths and session_id.',{},true],
  ['open_project','Open an existing absolute project folder or .tex file. Saves the current buffer first; rejects disk conflicts.',{path:z.string().min(1)},false],
@@ -84,18 +88,18 @@ const tools=[
  ['list_files','List project sidebar files, sizes, types and editable/main flags.',session,true],
  ['read_file','Read UTF-8 source. Returns the live unsaved buffer when this file is open, plus sha256 for conflict-checked editing.',{...session,path:filePath.optional()},true],
  ['open_file','Open a source file in the editor; images and PDFs show in the app preview pane. Saves pending source first.',{...session,path:filePath},false],
- ['apply_edit','Apply non-overlapping edits against expected_sha256. Offsets use UTF-16 code units in the original read_file text. Updates the live editor with undo support; normal autosave still applies. Returns the new buffer/hash.',{...session,path:filePath.optional(),expected_sha256:z.string().regex(/^[a-f0-9]{64}$/),edits:z.array(z.object({start_utf16:z.number().int().nonnegative(),length_utf16:z.number().int().nonnegative(),text:z.string()}).strict()).min(1).max(1000)},false],
+ ['apply_edit','Apply non-overlapping edits against expected_sha256. Offsets use UTF-16 code units in the original read_file text. Updates the live editor with undo support; normal autosave still applies. Returns the new buffer/hash.',{...session,path:filePath.optional(),expected_sha256:z.string().regex(/^[a-f0-9]{64}$/),edits:z.array(z.object({start_utf16:z.number().int().nonnegative(),length_utf16:z.number().int().nonnegative(),text:z.string()}).strict()).min(1).max(A.maxEditsPerCall)},false],
  ['save_file','Save the current live editor buffer without opening conflict dialogs.',session,false],
- ['create_file','Create a new UTF-8 source file within the open project; never overwrite an existing file.',{...session,path:filePath,text:z.string().max(2000000).optional()},false],
+ ['create_file','Create a new UTF-8 source file within the open project; never overwrite an existing file.',{...session,path:filePath,text:z.string().max(A.maxSourceBytes).optional()},false],
  ['compile','Save and compile the live project. Waits for completion and returns success, structured diagnostics, timing, PDF path and any missing_packages (never installed by this tool; ask the user to click Install in the app). Source changes during compilation produce a conflict.',session,false],
  ['cancel_build','Cancel the current compiler process.',session,false],
- ['get_build_log','Read structured diagnostics and the most recent compiler log (last 200k characters).',session,true],
+ ['get_build_log',`Read structured diagnostics and the most recent compiler log (last ${A.maxBuildLogCharacters/1000}k characters).`,session,true],
  ['export_pdf','Save/build pending edits if necessary, then export beside the main .tex using the same filename stem. Return the absolute destination.',session,false],
  ['rename_file','Rename a project file in place, preserving its extension and rejecting existing destinations. Updates open/main/export references. TeX references are not rewritten.',{...session,path:filePath,new_name:z.string().min(1)},false],
  ['duplicate_file','Duplicate a project file beside the original with a unique name.',{...session,path:filePath},false],
  ['get_file_info','Read file metadata, size, dates, and available PDF properties/page count.',{...session,path:filePath},true],
  ['set_main_document','Choose an existing .tex file as main document and compile it.',{...session,path:filePath},false],
- ['set_options','Set PDF zoom (fit or a scale of 0.25–4), build-log visibility, Auto compilation and the project\'s compiler (engine: builtin = XeLaTeX shipped with the app; pdflatex, lualatex, xelatex = from TeX Live, only if get_state.engines lists them) using the same app controls. The offline option is accepted for compatibility and ignored: builds never download packages; missing ones are listed in the build result as missing_packages and only the user can install them, with the Install button in the app.',{...session,auto:z.boolean().optional(),engine:z.enum(['builtin','pdflatex','lualatex','xelatex']).optional(),offline:z.boolean().optional(),pdf_zoom:z.union([z.literal('fit'),z.number().min(0.25).max(4)]).optional(),build_log:z.boolean().optional()},false],
+ ['set_options',`Set PDF zoom (fit or a scale of ${P.minZoom}–${P.maxZoom}), build-log visibility, Auto compilation and the project\'s compiler (engine: builtin = XeLaTeX shipped with the app; pdflatex, lualatex, xelatex = from TeX Live, only if get_state.engines lists them) using the same app controls. The offline option is accepted for compatibility and ignored: builds never download packages; missing ones are listed in the build result as missing_packages and only the user can install them, with the Install button in the app.`,{...session,auto:z.boolean().optional(),engine:z.enum(['builtin','pdflatex','lualatex','xelatex']).optional(),offline:z.boolean().optional(),pdf_zoom:z.union([z.literal('fit'),z.number().min(P.minZoom).max(P.maxZoom)]).optional(),build_log:z.boolean().optional()},false],
  ['get_pdf_text','Read text from the displayed PDF or a one-based page. PDF may be the last successful build; check get_state.pdf_current.',{...session,page:positive.optional()},true],
  ['jump_to_pdf','Jump the preview to a source position using SyncTeX. Line/column are one-based; column counts UTF-16 units. Builds current source first if needed. Returns page and PDF coordinates.',{...session,path:filePath.optional(),line:positive,column:positive.optional()},false],
  ['jump_to_source','Map a PDF point to source using SyncTeX and select it in the live editor. Page is one-based; x/y are PDF points from the media box bottom-left.',{...session,page:positive,x:z.number().finite(),y:z.number().finite()},false],

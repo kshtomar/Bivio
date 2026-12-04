@@ -8,7 +8,7 @@ struct EditorPreferences: Codable, Equatable {
     static let key = "editorAppearance"
     static func load(_ prefs:UserDefaults)->EditorPreferences {
         guard let data=prefs.data(forKey:key), var value=try? JSONDecoder().decode(Self.self,from:data) else {return Self()}
-        value.fontSize=value.fontSize.isFinite ? min(32,max(10,value.fontSize)) : 13
+        value.fontSize=value.fontSize.isFinite ? min(Double(Tuning.Editing.fontSizes.upperBound),max(Double(Tuning.Editing.fontSizes.lowerBound),value.fontSize)) : Double(Tuning.Editing.defaultFontSize)
         value.lineHeight=[1,1.25,1.5,2].contains(value.lineHeight) ? value.lineHeight : 1
         if !schemes.contains(value.scheme) {value.scheme="System"}
         return value
@@ -38,7 +38,7 @@ final class EditorSettingsController:NSObject {
         fontPopup.addItem(withTitle:"System Monospaced")
         let fonts=NSFontManager.shared.availableFonts.filter{NSFont(name:$0,size:13)?.isFixedPitch == true}.sorted()
         fontPopup.addItems(withTitles:fonts)
-        sizePopup.addItems(withTitles:(10...32).map{"\($0) pt"})
+        sizePopup.addItems(withTitles:(Tuning.Editing.fontSizes).map{"\($0) pt"})
         schemePopup.addItems(withTitles:EditorPreferences.schemes)
         spacingPopup.addItems(withTitles:["1.0","1.25","1.5","2.0"])
         for (title,control) in [("Font",fontPopup),("Text size",sizePopup),("Color scheme",schemePopup),("Line spacing",spacingPopup)] {
@@ -57,7 +57,7 @@ final class EditorSettingsController:NSObject {
         let footer=label("Editor appearance is saved for all projects. PDF typography comes from your LaTeX source.",size:11)
         footer.lineBreakMode = .byWordWrapping;footer.maximumNumberOfLines=2;footer.widthAnchor.constraint(equalToConstant:450).isActive=true;footer.textColor = .secondaryLabelColor
         view.addArrangedSubview(footer)
-        packageSizePopup.addItems(withTitles:(10...32).map{"\($0) pt"})
+        packageSizePopup.addItems(withTitles:(Tuning.Editing.fontSizes).map{"\($0) pt"})
         packageSizePopup.target=self;packageSizePopup.action=#selector(packageSizeChanged);packageSizePopup.setAccessibilityLabel("Package reading size")
         let packageLabel=label("Package reading size",size:13)
         view.addArrangedSubview(stack([packageLabel,packageSizePopup],spacing:18))
@@ -67,10 +67,10 @@ final class EditorSettingsController:NSObject {
     func sync() {
         guard let app else{return};let p=EditorPreferences.load(app.prefs)
         fontPopup.selectItem(withTitle:p.fontName);if fontPopup.indexOfSelectedItem<0 {fontPopup.selectItem(at:0)}
-        sizePopup.selectItem(at:Int(p.fontSize)-10);schemePopup.selectItem(withTitle:p.scheme)
+        sizePopup.selectItem(at:Int(p.fontSize)-Tuning.Editing.fontSizes.lowerBound);schemePopup.selectItem(withTitle:p.scheme)
         spacingPopup.selectItem(at:[1.0,1.25,1.5,2].firstIndex(of:p.lineHeight) ?? 0)
         preview.apply(p)
-        packageSizePopup.selectItem(at:Int(app.packageReadingSize)-10)
+        packageSizePopup.selectItem(at:Int(app.packageReadingSize)-Tuning.Editing.fontSizes.lowerBound)
     }
     @objc func changed() {
         guard let app else{return}
@@ -91,7 +91,7 @@ final class EditorSettingsController:NSObject {
 extension AppController {
     var packageReadingSize:CGFloat {
         let value=prefs.object(forKey:"packageReadingSize") as? NSNumber
-        return min(32,max(10,CGFloat(value?.doubleValue ?? 13)))
+        return min(CGFloat(Tuning.Editing.fontSizes.upperBound),max(CGFloat(Tuning.Editing.fontSizes.lowerBound),CGFloat(value?.doubleValue ?? Double(Tuning.Editing.defaultFontSize))))
     }
     func applyEditorPreferences() {
         let p=EditorPreferences.load(prefs)

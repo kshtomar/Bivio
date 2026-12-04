@@ -21,7 +21,7 @@ final class LatexEditor: NSTextView {
     }
     func scheduleSpellingCheck() {
         spellingTimer?.invalidate()
-        spellingTimer=Timer.scheduledTimer(withTimeInterval:0.4,repeats:false){[weak self] _ in
+        spellingTimer=Timer.scheduledTimer(withTimeInterval:Tuning.Editing.spellingDelay,repeats:false){[weak self] _ in
             guard let self=self,self.isContinuousSpellCheckingEnabled else{return}
             let all=NSRange(location:0,length:(self.string as NSString).length)
             // Recheck the whole context: adding a math delimiter can change later prose.

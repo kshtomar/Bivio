@@ -218,7 +218,7 @@ final class SnippetRenderer {
             source += "\\end{document}\n"
             let main = folder.appendingPathComponent("snippets.tex")
             try source.write(to: main, atomically: true, encoding: .utf8)
-            let result = compiler.build(main: main, output: folder.appendingPathComponent("out"), allowDownloads: false, timeout: 30)
+            let result = compiler.build(main: main, output: folder.appendingPathComponent("out"), allowDownloads: false, timeout: Tuning.Compile.previewTimeout)
             guard result.success, let pdf = result.pdf, let document = PDFDocument(url: pdf), document.pageCount == snippets.count else { return nil }
             var images: [String: NSImage] = [:]
             for (index, s) in snippets.enumerated() {

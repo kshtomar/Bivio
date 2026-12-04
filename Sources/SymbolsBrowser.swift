@@ -152,7 +152,7 @@ final class SymbolsBrowserController:NSObject,NSTableViewDataSource,NSTableViewD
         task?.cancel();debounce?.invalidate();clearButton.isEnabled = !canvas.strokes.isEmpty;undoButton.isEnabled = !canvas.strokes.isEmpty
         guard !canvas.strokes.isEmpty else{ranked=nil;refreshResults();return}
         let strokes=canvas.strokes,task=SymbolRecognitionTask();self.task=task
-        debounce=Timer.scheduledTimer(withTimeInterval:0.18,repeats:false){[weak self] _ in
+        debounce=Timer.scheduledTimer(withTimeInterval:Tuning.Editing.symbolSearchDelay,repeats:false){[weak self] _ in
             guard let self=self else{return}
             self.countLabel.stringValue="Finding matches…"
             DispatchQueue.global(qos:.userInitiated).async { [weak self] in
