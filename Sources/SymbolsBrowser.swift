@@ -155,7 +155,7 @@ final class SymbolsBrowserController:NSObject,NSTableViewDataSource,NSTableViewD
         debounce=Timer.scheduledTimer(withTimeInterval:Tuning.Editing.symbolSearchDelay,repeats:false){[weak self] _ in
             guard let self=self else{return}
             self.countLabel.stringValue="Finding matches…"
-            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            WorkQueues.symbols.async { [weak self] in
                 guard let self=self else{return}
                 let ranked=self.library.recognize(strokes,limit:self.library.symbols.count,task:task)
                 DispatchQueue.main.async {

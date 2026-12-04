@@ -115,6 +115,31 @@ enum Tuning {
         static let maxStrokes = 32
         static let maxPointsPerStroke = 2048
         static let maxCoordinate = 1_000_000.0
+        /// Most agent connections open at once. When full, the oldest one still sending its request
+        /// is closed to make room, so idle connections can't lock out a real request.
+        static let maxOpenConnections = 16
+        /// A reply the agent doesn't take within this long is abandoned and its connection closed.
+        static let replyWriteTimeout: TimeInterval = 30
+    }
+
+    /// The hang watchdog (HangDiagnostics), which writes reports to ~/Library/Logs/Bivio.
+    enum Diagnostics {
+        /// How often the watchdog checks the main thread and the thread count.
+        static let checkInterval: TimeInterval = 1
+        /// The main thread counts as stalled after not answering for this long; a report is written.
+        static let mainStallSeconds: TimeInterval = 3
+        /// A report is written when Bivio has this many threads. In normal use it has about 5 to 30;
+        /// macOS gives an app 64 worker threads for background work, and a hang followed when they
+        /// were all stuck.
+        static let threadWarningCount = 48
+        /// At most one thread-count report in this long.
+        static let threadReportCooldown: TimeInterval = 600
+        /// Seconds of call stacks `sample` records for each report.
+        static let sampleSeconds = 2
+        /// `sample` is stopped if it hasn't finished in this long.
+        static let sampleTimeout: TimeInterval = 20
+        /// Reports kept; older ones are deleted.
+        static let keptReports = 10
     }
 
     /// The values the MCP server and its command-line client use, as JSON with sorted keys. Written

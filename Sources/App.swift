@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import UniformTypeIdentifiers
+import os
 
 let accent = NSColor.controlAccentColor
 func label(_ text: String, size: CGFloat = 12, weight: NSFont.Weight = .regular) -> NSTextField {
@@ -81,6 +82,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var isBuilding = false
     var buildAgain = false
     var saveTimer: Timer?
+    /// The hang watchdog (see HangDiagnostics); not started during test runs.
+    var hangDiagnostics: HangDiagnostics?
+    /// Where diagnostic reports go: ~/Library/Logs/Bivio (a test run uses its own folder).
+    var diagnosticsFolder: URL {
+        if let root=AppController.testRoot {return root.appendingPathComponent("Logs")}
+        return fm.urls(for:.libraryDirectory,in:.userDomainMask)[0].appendingPathComponent("Logs/Bivio")
+    }
     var highlightTimer: Timer?
     var pollTimer: Timer?
     var fingerprints: [String:String] = [:]
@@ -196,6 +204,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             else {socketPath=support.appendingPathComponent("Agent/bivio.sock").path}
             do {agentBridge=try BivioAgentBridge(app:self,path:socketPath)}
             catch {fputs("Bivio agent bridge: \(error.localizedDescription)\n",stderr)}
+            if AppController.testRoot == nil {hangDiagnostics=HangDiagnostics(folder:diagnosticsFolder);hangDiagnostics?.start()}
             window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
             pollTimer = Timer.scheduledTimer(withTimeInterval:Tuning.Projects.externalChangeCheckInterval,repeats:true) { [weak self] _ in self?.pollFiles() }
         } catch { alert("Could not start Bivio",error.localizedDescription) }
@@ -250,6 +259,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         }
         let help=NSMenu(title:"Help"); let hi=NSMenuItem(); hi.title="Help"; hi.submenu=help; menu.addItem(hi)
         addMenu(help,"Bivio Quick Start",#selector(showHelp),"?")
+        help.addItem(.separator())
+        addMenu(help,"Show Diagnostic Reports",#selector(showDiagnosticReports),"")
+        addMenu(help,"Save Diagnostic Report Now",#selector(saveDiagnosticReport),"")
         NSApp.mainMenu=menu
     }
     func addMenu(_ menu:NSMenu,_ title:String,_ action:Selector,_ key:String,shift:Bool=false) {
@@ -652,9 +664,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         // The last successful build of this project (kept by cleanupBuilds): its .aux files let
         // an unchanged document finish in one TeX pass. Only a folder in this project's builds.
         let previous=lastGoodPDF.map{$0.deletingLastPathComponent()}.flatMap{Sandbox.real($0.deletingLastPathComponent()) == Sandbox.real(builds) ? $0 : nil}
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+        WorkQueues.build.async { [weak self] in
             let before=allowDownloads ? inventory.installedFiles() : []
+            let interval=signposts.beginInterval("Compile",id:signposts.makeSignpostID())
             let result=builder.build(main:main,output:output,allowDownloads:allowDownloads,engine:texEngine,project:project,previous:previous)
+            signposts.endInterval("Compile",interval)
             let added=allowDownloads ? inventory.installedFiles().subtracting(before) : []
             // Only a failed build can be missing something; a successful one loaded everything it asked for.
             let missing=result.success || result.cancelled ? [] : inventory.missing(projectFiles:projectFiles,log:result.log,fromLogOnly:texEngine != .builtin,onCTAN:{catalog?.owner(of:$0) != nil})
@@ -678,6 +692,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                         let oldPage=self.pdf.currentPage.flatMap{self.pdf.document?.index(for:$0)} ?? 0
                         let oldScale=self.pdf.scaleFactor
                         let oldPoint=self.pdf.currentDestination?.point
+                        signposts.emitEvent("PDF shown")
                         self.pdf.document=document
                         if let page=document.page(at:min(oldPage,max(0,document.pageCount-1))) {
                             if let point=oldPoint {self.pdf.go(to:PDFDestination(page:page,at:point))} else {self.pdf.go(to:page)}
@@ -853,6 +868,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     @objc func welcomeExample(){openExample("Welcome")}
     @objc func sampleReportExample(){openExample("Sample Report")}
     @objc func showHelp(){alert("Bivio Quick Start",AppController.quickStartText)}
+    /// Help → Show Diagnostic Reports: the folder the hang watchdog writes to, in Finder.
+    @objc func showDiagnosticReports(){
+        try? fm.createDirectory(at:diagnosticsFolder,withIntermediateDirectories:true)
+        NSWorkspace.shared.open(diagnosticsFolder)
+    }
+    /// Help → Save Diagnostic Report Now. Recording call stacks takes a few seconds, so it runs on a
+    /// thread of its own (not a dispatch worker, which may be the very thing that is short).
+    @objc func saveDiagnosticReport(){
+        let diagnostics=hangDiagnostics ?? HangDiagnostics(folder:diagnosticsFolder)
+        status.stringValue="Saving a diagnostic report…"
+        Thread.detachNewThread {
+            let url=diagnostics.capture(reason:"Requested from the Help menu")
+            DispatchQueue.main.async {[weak self] in
+                self?.status.stringValue=url == nil ? "Could not save a diagnostic report" : "Diagnostic report saved"
+                if let url {NSWorkspace.shared.activateFileViewerSelecting([url])}
+            }
+        }
+    }
     /// Help → Quick Start. Quotes current values from Tuning, so it never goes out of date.
     static var quickStartText:String {"Open a folder or .tex file. Edits save locally after \(Tuning.Editing.autosaveDelay) seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project."}
     @objc func about(){

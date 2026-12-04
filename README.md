@@ -47,6 +47,10 @@ Renaming preserves the extension (adds it if omitted), rejects existing destinat
 
 The UI test project is disposable test material, but any edits you have made there are preserved. You may use File → Reveal Project in Finder to locate it.
 
+## When Bivio stops responding
+
+A watchdog inside Bivio notices when the app stops answering for a few seconds, or when its threads start piling up, and saves a diagnostic report to `~/Library/Logs/Bivio/`. **Help → Show Diagnostic Reports** opens that folder; **Help → Save Diagnostic Report Now** saves one on demand. A report lists Bivio's threads and, where macOS allows it, the call stack of each, with the queue it was working for: Bivio's own work runs on queues named `Bivio.build`, `Bivio.syncTeX`, `Bivio.agentBridge` and so on, and the rest belong to macOS. The newest 10 reports are kept. They stay on your Mac; Bivio never sends them anywhere. Compiles, PDF updates, SyncTeX lookups and agent requests also appear as intervals in Instruments' Points of Interest track.
+
 ## Build from source
 
 This prototype targets Apple Silicon Macs with macOS 14 or newer. It uses Swift, AppKit, and PDFKit. The existing Command Line Tools on this Mac can build it; the full Xcode app is not required by this build script.

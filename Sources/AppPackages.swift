@@ -63,7 +63,7 @@ extension AppController {
         let inventory=packages!
         let installer=PackageInstaller(catalog:catalog,inventory:inventory,compiler:compiler.copy(),scratch:support.appendingPathComponent("Installs"))
         installer.progress={ [weak self] line in DispatchQueue.main.async { self?.status.stringValue=line;progress?(line) } }
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+        WorkQueues.packages.async { [weak self] in
             let before=inventory.installedFiles()
             let outcome=installer.install(file:file)
             let cached=inventory.installedFiles().subtracting(before).subtracting(outcome.added.flatMap(\.files))

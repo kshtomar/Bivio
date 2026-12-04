@@ -1,5 +1,9 @@
 # Bivio validation
 
+## Hang diagnostics, named queues and the agent bridge
+
+Bivio's background work now runs on named serial queues (`Bivio.build`, `Bivio.syncTeX`, `Bivio.agentBridge`, `Bivio.packages`, `Bivio.symbols`, `Bivio.previews`), the agent bridge is event driven with at most 16 open connections, and a watchdog on its own thread writes reports to `~/Library/Logs/Bivio`. New suite: `diagnostics` (9, window): neutral queue names; a thread-count report with the thread table and `sample` call stacks; a report written while the main thread was blocked for 3.5 s; pruning to the newest 10; and 40 idle agent connections holding no threads while a real request is still answered. The app ID is now `local.bivio.editor`, with settings from the earlier ID copied once (`project-storage`).
+
 ## Preview hang and Fit PDF to Window
 
 A 0.4.9 hang report (Dec 4) showed every worker thread blocked in PDFKit's automatic form detection (`PDFPageAnalyzerV2` → Vision `VNRecognizeDocumentsRequest`), started each time the preview showed a new PDF; quitting then needed one more thread and hung. A standalone PDFKit program reproduced the pile-up with a 9-page report (24 → 59 threads after 60 fast swaps) and showed that marking pages `didPerformFormDetection` stops it (18 → 22; no Vision frames in a sample). New suite: `preview` (5, window): pages are marked before PDFKit sees them (a control run without the fix failed this check), 40 rapid swaps of the Sample Report don't pile up threads (a coarse guard), a manual zoom survives a rebuild, and Fit PDF to Window refits. A full `--all` run passed all 27 suites (452 checks).

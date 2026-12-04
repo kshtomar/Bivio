@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import os
 
 struct SyncRecord {
     let values:[String:String]
@@ -21,6 +22,8 @@ struct SyncTeX {
     /// run or connect to nothing.
     func query(_ arguments:[String],workingDirectory:URL,pdf:URL)->[SyncRecord] {
         guard Sandbox.isAvailable else{return []}
+        let interval=signposts.beginInterval("SyncTeX lookup",id:signposts.makeSignpostID())
+        defer {signposts.endInterval("SyncTeX lookup",interval)}
         var sandbox=Sandbox();sandbox.readable=[workingDirectory,pdf.deletingLastPathComponent()];sandbox.executables=[binary]
         // The watchdog below needs Bivio running; the processor-time limit doesn't.
         sandbox.cpuSeconds=Tuning.Compile.syncTeXProcessorSeconds
@@ -138,7 +141,7 @@ extension AppController {
         let column=offset-range.location+1
         let word=sourceWord(in:source,at:offset)
         let request=UUID();syncRequest=request;let token=session;let engine=synchronizer
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+        WorkQueues.syncTeX.async { [weak self] in
             let matches=engine.forward(file:file,line:line,column:column,pdf:output,main:main)
             DispatchQueue.main.async {
                 guard let self=self,self.session == token,self.syncRequest == request,self.lastGoodPDF == output,self.lastCompiledRevision == self.revision,!self.dirty else{completion?(.failure(AgentError("DOCUMENT_CHANGED","Navigation was superseded by an edit, project switch or newer request")));return}
@@ -189,7 +192,7 @@ extension AppController {
         let coordinate=NSPoint(x:point.x-media.minX,y:media.maxY-point.y)
         let word=page.selectionForWord(at:point)?.string ?? ""
         let request=UUID();syncRequest=request;let token=session;let engine=synchronizer
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+        WorkQueues.syncTeX.async { [weak self] in
             let records=engine.reverse(page:pageNumber,point:coordinate,pdf:output,main:main)
             let boxes=records.first.map {record in engine.forward(file:URL(fileURLWithPath:record.input,relativeTo:main.deletingLastPathComponent()),line:record.line,column:0,pdf:output,main:main)} ?? []
             DispatchQueue.main.async {

@@ -161,7 +161,7 @@ func describeAttributed(_ pieces: [DescriptionPiece], images: [String: NSImage],
 final class SnippetRenderer {
     private let compiler: Compiler
     private let scratch: URL
-    private let queue = DispatchQueue(label: "local.bivio.snippets")
+    private let queue = WorkQueues.previews
     private var cache: [String: NSImage] = [:]
     private var failed = Set<String>()
     private let lock = NSLock()

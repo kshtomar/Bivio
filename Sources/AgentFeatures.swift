@@ -119,7 +119,7 @@ extension AppController {
             guard let library=symbolLibrary,let raw=args["strokes"] as? [[[String:Double]]],!raw.isEmpty,raw.count<=Tuning.Agents.maxStrokes,raw.allSatisfy({!$0.isEmpty && $0.count<=Tuning.Agents.maxPointsPerStroke}) else{throw AgentError("INVALID_ARGUMENT","Provide 1–\(Tuning.Agents.maxStrokes) strokes with 1–\(Tuning.Agents.maxPointsPerStroke) points each")}
             let strokes=try raw.map{stroke in try stroke.map{point -> InkPoint in guard let x=point["x"],let y=point["y"],x.isFinite,y.isFinite,abs(x)<=Tuning.Agents.maxCoordinate,abs(y)<=Tuning.Agents.maxCoordinate else{throw AgentError("INVALID_ARGUMENT","Coordinates must be finite and within ±\(Int(Tuning.Agents.maxCoordinate))")};return InkPoint(x:x,y:y)}}
             let limit=max(1,min(Tuning.Agents.maxSymbolMatches,args["limit"] as? Int ?? Tuning.Agents.defaultSymbolMatches)),token=session
-            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            WorkQueues.symbols.async { [weak self] in
                 let matches=library.recognize(strokes,limit:limit)
                 DispatchQueue.main.async {guard let self else{return};guard self.session == token else{done(.failure(AgentError("SESSION_CHANGED","Project changed during recognition")));return};guard Date().timeIntervalSince1970<expires else{done(.failure(AgentError("TIMEOUT","Recognition deadline expired")));return}
                     done(.success(["matches":matches.map{match -> [String:Any] in var result=self.agentSymbol(library.symbols[match.index]);result["distance"]=match.score;return result},"scoring":"Lower distance means a closer shape; scores are not probabilities","offline":true]))
