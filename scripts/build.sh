@@ -52,21 +52,40 @@ mkdir -p "$RES/MCP"
 cp MCP/dist/server.mjs MCP/dist/call.mjs "$RES/MCP/"
 cp MCP/marketplace/plugins/bivio/server/run.sh "$RES/MCP/run.sh"
 cp "$TECTONIC_BIN" "$RES/tectonic"
+NEW_CACHE=0
 if [ ! -d "$RES/TeXCache" ]; then
     # Never a shared folder such as /tmp: whatever is in the seed ships inside the app.
     SEED="${TECTONIC_CACHE_SEED:-$HOME/Library/Application Support/Bivio/TeXCache}"
     if [ "${BIVIO_FRESH_CACHE:-0}" = 1 ] || [ ! -d "$SEED" ]; then
-        # Build the cache from scratch with the pinned Tectonic (CI, releases, clean Macs): the
-        # packages the bundled examples and tests need, from Tectonic's own bundle.
-        SEED="$PWD/build/texcache-seed"; WARMUP="$PWD/build/warmup"
-        rm -rf "$SEED" "$WARMUP"; mkdir -p "$SEED" "$WARMUP"
-        for doc in tests/cache-warmup/main.tex Examples/Welcome/main.tex "Examples/Sample Report/report.tex"; do
-            (cd "$(dirname "$doc")" && TECTONIC_CACHE_DIR="$SEED" "$TECTONIC_BIN" --outdir "$WARMUP" "$(basename "$doc")" >/dev/null) \
-                || { echo "Could not build Tectonic's cache from $doc." >&2; exit 1; }
-        done
+        # Start from an empty cache (CI, releases, clean Macs): the warm-up below fills it with
+        # the pinned Tectonic, from Tectonic's own bundle.
+        SEED="$PWD/build/texcache-seed"; rm -rf "$SEED"; mkdir -p "$SEED"
     fi
     [ -d "$SEED" ] || { echo "Set TECTONIC_CACHE_SEED to a populated Tectonic cache." >&2; exit 1; }
-    cp -R "$SEED" "$RES/TeXCache"
+    cp -R "$SEED" "$RES/TeXCache"; NEW_CACHE=1
+fi
+# Warm-up: the seed gets what the bundled examples and the probes in tests/cache-warmup load (every
+# text size and shape, math, T1/OT1/TU, fontspec), every core file listed in
+# tests/cache-warmup/core-files.txt, and the glyph and encoding files of every font it holds
+# (scripts/texcache_audit.py), so ordinary documents build offline. Only what the seed lacks is
+# downloaded, and the warm-up runs again only for a new cache or when its inputs change.
+CACHE="$RES/TeXCache"; WARMUP="$PWD/build/warmup"; STAMP="$PWD/build/texcache-warmup.stamp"
+WARMUP_DOCS=(tests/cache-warmup/*.tex Examples/Welcome/main.tex "Examples/Sample Report/report.tex")
+WARMUP_ID="$(cat "${WARMUP_DOCS[@]}" tests/cache-warmup/core-files.txt scripts/texcache_audit.py | shasum -a 256 | cut -c1-64)"
+if [ "$NEW_CACHE" = 1 ] || [ "$(cat "$STAMP" 2>/dev/null)" != "$WARMUP_ID" ]; then
+    rm -rf "$WARMUP" "$STAMP"; mkdir -p "$WARMUP"
+    echo "Warming up the TeX cache (downloads what it lacks from Tectonic's bundle)…"
+    for doc in "${WARMUP_DOCS[@]}"; do
+        (cd "$(dirname "$doc")" && TECTONIC_CACHE_DIR="$CACHE" "$TECTONIC_BIN" --outdir "$WARMUP" "$(basename "$doc")" >"$WARMUP/$(basename "$doc").txt" 2>&1) \
+            || { echo "Could not build Tectonic's cache from $doc (see $WARMUP). The warm-up needs the network." >&2; exit 1; }
+    done
+    # "bundle cat" fetches a file from the bundle and keeps it in the cache; eight at a time.
+    fetch() { xargs -P 8 -n 1 env TECTONIC_CACHE_DIR="$CACHE" "$TECTONIC_BIN" -X bundle cat >/dev/null 2>>"$WARMUP/fetch.txt"; }
+    python3 -I scripts/texcache_audit.py missing "$CACHE" tests/cache-warmup/core-files.txt | fetch \
+        && python3 -I scripts/texcache_audit.py glyphs "$CACHE" | fetch \
+        && python3 -I scripts/texcache_audit.py verify "$CACHE" tests/cache-warmup/core-files.txt \
+        || { echo "Could not fetch the core TeX files into Tectonic's cache (see $WARMUP/fetch.txt)." >&2; exit 1; }
+    printf '%s' "$WARMUP_ID" > "$STAMP"
 fi
 cp -R "Examples/Sample Report/." "$RES/Examples/Sample Report/"
 # Avoid carrying stale compilation artifacts into the bundled example.

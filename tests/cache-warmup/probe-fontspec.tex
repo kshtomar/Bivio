@@ -1,0 +1,25 @@
+% Warm-up probe: scripts/build.sh compiles it to fill Bivio's seed cache, and the core-fonts
+% test builds it offline from that cache. Keep to the core in scripts/texcache_audit.py.
+\documentclass{article}
+% fontspec with its default fonts, and a family loaded by file name.
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb,bm,mathrsfs}
+\newfontfamily\lmfiles{lmroman10-regular}[Extension=.otf,BoldFont=lmroman10-bold,ItalicFont=lmroman10-italic,
+  BoldItalicFont=lmroman10-bolditalic,SlantedFont=lmromanslant10-regular,SmallCapsFont=lmromancaps10-regular]
+\makeatletter
+% One line of the sample in every standard size, 5pt to 24.88pt, in the font #1 selects.
+\newcommand\probesizes[1]{\@for\probesize:=5,6,7,8,9,10,10.95,12,14.4,17.28,20.74,24.88\do{{\fontsize{\probesize}{\probesize}\selectfont#1\probesample}\par}}
+\makeatother
+\newcommand\probesample{Office fifty ffl 0123 \"o \'e \ss\ \textdegree\ \textemdash}
+% Roman, italic, slanted, small caps, bold, bold italic, typewriter and sans, after #1.
+\newcommand\probeshapes[1]{%
+  \probesizes{#1}\probesizes{#1\itshape}\probesizes{#1\slshape}\probesizes{#1\scshape}%
+  \probesizes{#1\bfseries}\probesizes{#1\bfseries\itshape}\probesizes{#1\ttfamily}\probesizes{#1\sffamily}}
+\newcommand\probemath{$x^{y^{z}}_{i_{j}} \alpha\Gamma 2^{2^{2}} \mathbb{R}^{\mathbb{N}_{\mathbb{Z}}}
+  \mathfrak{g}_{\mathfrak{h}} \mathcal{A}_{\mathcal{B}} \boldsymbol{\omega}^{\bm{\xi}}
+  \lesssim \varnothing \sum_{n=1}^{\infty} \int_0^1 \sqrt{\tfrac{a}{b}} \bigl(\Bigl[\tfrac12\Bigr]\bigr) \text{t}^{\text{s}}$}
+\begin{document}
+\probeshapes{}
+\probesizes{\lmfiles}\probesizes{\lmfiles\itshape}\probesizes{\lmfiles\bfseries}\probesizes{\lmfiles\scshape}
+\probesizes{\probemath}\probesizes{$\mathscr{L}_{\mathscr{M}_{\mathscr{N}}}$}
+\end{document}

@@ -188,12 +188,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         migrateFromLaTeXWorkbench()
         do {
             let cache = support.appendingPathComponent("TeXCache")
-            if !fm.fileExists(atPath:cache.path) {
-                try fm.createDirectory(at:support,withIntermediateDirectories:true)
-                if let seed = Bundle.main.resourceURL?.appendingPathComponent("TeXCache"), fm.fileExists(atPath:seed.path) {
-                    try fm.copyItem(at:seed,to:cache)
-                }
-            }
+            try fm.createDirectory(at:support,withIntermediateDirectories:true)
+            // The first launch copies the seed; later ones add files a newer seed brought (fonts, core files).
+            if let seed = Bundle.main.resourceURL?.appendingPathComponent("TeXCache") {try TeXCacheSeed.apply(seed:seed,to:cache)}
             texLive = TeXLive.find()
             makeCompiler()
             packages = PackageInventory(cache:cache,packageFolder:packageFolder)

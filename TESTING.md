@@ -1,5 +1,9 @@
 # Bivio validation
 
+## Core fonts and files in the built-in compiler's cache
+
+Built-in builds failed on fonts the seed cache never held (`lmroman9-italic`, `msbm7.pfb`, `cmr5.pfb`, `cmr9`) and on `fontenc.sty`. An audit with `scripts/texcache_audit.py` found the fresh seed held 334 files, lacked 978 of the 1,118 core files, and had 21 fonts with metrics but no glyph file. The warm-up now compiles six probes (every size from 5 to 24.88pt in eight shapes; TU, T1, OT1; Latin Modern and Computer Modern; fontspec; math) and fetches the core list and every font's glyph files. A fresh seed holds 1,466 files and passes `verify`. New suite: `core-fonts` (12, headless): each probe builds offline from the bundled cache and embeds the fonts it asks for, a document using each reported font builds, every core file and glyph file is there, and a newer seed fills in an older cache without replacing anything. `missing-packages` gained two checks: a missing OpenType text font and a missing Type 1 glyph file are offered for Install, which fetches them, and wrapped or xdvipdfmx font reports are read; `install-bar` gained three on naming fonts. A full `--all` run passed all 30 suites (495 checks).
+
 ## Selecting several files to drag together
 
 `files` grows to 21 checks: Files allows multiple selection, selecting several rows opens none of them, dragging three selected files moves all three and keeps them selected, and a folder dragged with a file inside it moves once. A full `--all` run passed all 30 suites (490 checks).

@@ -1,0 +1,26 @@
+% Warm-up probe: scripts/build.sh compiles it to fill Bivio's seed cache, and the core-fonts
+% test builds it offline from that cache. Keep to the core in scripts/texcache_audit.py.
+\documentclass{article}
+% Math at every size, normal and bold: Computer Modern math, AMS symbols, Euler fraktur and script,
+% LaTeX symbols, big delimiters, and picture-mode lines and circles.
+\usepackage{amsmath,amssymb,amsthm,bm,latexsym}
+\usepackage[mathscr]{eucal}
+\newtheorem{theorem}{Theorem}
+\makeatletter
+% One line of the sample in every standard size, 5pt to 24.88pt, in the font #1 selects.
+\newcommand\probesizes[1]{\@for\probesize:=5,6,7,8,9,10,10.95,12,14.4,17.28,20.74,24.88\do{{\fontsize{\probesize}{\probesize}\selectfont#1\probesample}\par}}
+\makeatother
+\newcommand\probesample{Office fifty ffl 0123 \"o \'e \ss\ \textdegree\ \textemdash}
+\newcommand\probemath{$x^{y^{z}}_{i_{j}} \alpha\Gamma 2^{2^{2}} \mathbb{R}^{\mathbb{N}_{\mathbb{Z}}}
+  \mathfrak{g}_{\mathfrak{h}} \mathcal{A}_{\mathcal{B}} \boldsymbol{\omega}^{\bm{\xi}}
+  \lesssim \varnothing \sum_{n=1}^{\infty} \int_0^1 \sqrt{\tfrac{a}{b}} \bigl(\Bigl[\tfrac12\Bigr]\bigr) \text{t}^{\text{s}}$}
+\begin{document}
+\probesizes{\probemath}
+\probesizes{\boldmath\probemath}
+\probesizes{$\mathscr{L}_{\mathscr{M}} \Box \lhd \mho$}
+\probesizes{\boldmath$\mathscr{L}_{\mathscr{M}} \mathfrak{g}$}
+\begin{theorem}[Sizes] For all $n$, \[ \biggl\{ \sum_{k=0}^{n} \binom{n}{k} \Biggr\} = \prod_{i} \oint \bigcup_{j} \coprod \widehat{xyz} \overbrace{a+b}^{c} \]\end{theorem}
+\begin{align} \left( \frac{\partial^2 u}{\partial t^2} \right) &= \lim_{h\to0} \frac{f(x+h)-f(x)}{h} \\ \mathbf{A}\mathsf{B}\mathtt{C}\mathit{D}\mathrm{E} &\cong \operatorname{tr} \end{align}
+\setlength{\unitlength}{1pt}\begin{picture}(60,30)\put(0,0){\line(2,1){40}}\put(0,0){\vector(1,0){50}}\put(30,15){\circle{20}}\put(10,10){\circle*{4}}\put(45,5){\oval(20,10)}\end{picture}
+\begin{picture}(60,30)\thicklines\put(0,0){\line(1,2){10}}\put(30,15){\circle{30}}\put(0,0){\vector(1,1){20}}\end{picture}
+\end{document}

@@ -5,19 +5,24 @@ import AppKit
 extension AppController {
     func updateInstallBar() {
         guard installBar != nil else{return}
-        let installable=missingPackages.filter{$0.available}.map{$0.name}
+        let available=missingPackages.filter{$0.available},installable=available.map{$0.name}
         let unknown=missingPackages.filter{!$0.available}.map{$0.name}
+        // "a package", "fonts", "packages and fonts": what the list holds, in that order.
+        let kinds:[(MissingPackage.Kind,String)]=[(.package,"package"),(.font,"font"),(.file,"file")]
+        let present=kinds.filter{kind in available.contains{$0.kind == kind.0}}
+        let what=present.count == 1 && installable.count == 1 ? "a \(present[0].1) that isn't" : present.map{$0.1+"s"}.joined(separator:" and ")+" that aren't"
         var lines:[String]=[]
-        if !installable.isEmpty {lines.append("This document needs \(installable.count == 1 ? "a package that isn't" : "packages that aren't") installed: \(installable.joined(separator:", ")).")}
+        if !installable.isEmpty {lines.append("This document needs \(what) installed: \(installable.joined(separator:", ")).")}
         if !unknown.isEmpty {lines.append("No package called \(unknown.joined(separator:", ")) exists. Check the spelling.")}
         installLabel.stringValue=lines.joined(separator:" ")
-        installButton.title=installable.count > 1 ? "Install \(installable.count) Packages" : "Install"
+        let noun=present.count == 1 ? present[0].1.capitalized+"s" : "Files"
+        installButton.title=installable.count > 1 ? "Install \(installable.count) \(noun)" : "Install"
         installButton.isHidden=installable.isEmpty
         installButton.isEnabled = !isBuilding && !isInstalling
         installBar.isHidden=missingPackages.isEmpty
     }
-    /// The only path that lets the compiler download: a click on Install. Packages the bundle has
-    /// download during the next build; the others are installed from CTAN first.
+    /// The only path that lets the compiler download: a click on Install. Packages and fonts the
+    /// bundle has download during the next build; other packages are installed from CTAN first.
     @objc func installMissingPackages() {
         guard missingPackages.contains(where:{$0.available}) else{return}
         let offered=packages.offeredFiles()

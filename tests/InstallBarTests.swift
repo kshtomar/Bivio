@@ -18,6 +18,18 @@ func runInstallBarTests(_ app: AppController, _ t: TestReport) {
         t.check(app.installLabel.stringValue.contains("enumitm") && app.installLabel.stringValue.contains("spelling"),"Misspelt package is called out (\(name))")
         capture(app.window,name,t)
     }
+    // Fonts are named as fonts, alone or with packages.
+    app.missingPackages=[MissingPackage(name:"msbm7",file:"msbm7.pfb",available:true),MissingPackage(name:"lmroman9-italic",file:"lmroman9-italic.otf",available:true)]
+    app.updateInstallBar()
+    t.check(app.installLabel.stringValue.contains("needs fonts that aren't installed: msbm7, lmroman9-italic") && app.installButton.title == "Install 2 Fonts" && !app.installButton.isHidden,
+            "Missing fonts are offered for Install as fonts (\(app.installLabel.stringValue), \(app.installButton.title))")
+    app.missingPackages=[MissingPackage(name:"enumitem",file:"enumitem.sty",available:true),MissingPackage(name:"msbm7",file:"msbm7.pfb",available:true)]
+    app.updateInstallBar()
+    t.check(app.installLabel.stringValue.contains("needs packages and fonts that aren't installed") && app.installButton.title == "Install 2 Files",
+            "A package and a font are offered together (\(app.installLabel.stringValue), \(app.installButton.title))")
+    app.missingPackages=[MissingPackage(name:"msbm7",file:"msbm7.pfb",available:true)]
+    app.updateInstallBar()
+    t.check(app.installLabel.stringValue.contains("needs a font that isn't installed: msbm7") && app.installButton.title == "Install","One missing font reads as one font")
     app.missingPackages=savedMissing;app.updateInstallBar();app.window.setFrame(savedFrame,display:true)
     t.finish()
 }

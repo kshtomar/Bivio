@@ -45,6 +45,8 @@ let testSuites: [TestSuite] = [
               covers: ["Sources/Compiler.swift", "Sources/Sandbox.swift", "Examples/Sample Report/"], kind: .headless(runCompilerTests)),
     TestSuite(name: "missing-packages", file: "tests/MissingPackagesTests.swift",
               covers: ["Sources/Packages.swift"], kind: .headless(runMissingPackageTests)),
+    TestSuite(name: "core-fonts", file: "tests/CoreFontTests.swift",
+              covers: ["tests/cache-warmup/", "scripts/texcache_audit.py", "Sources/TeXCacheSeed.swift", "Sources/Compiler.swift"], kind: .headless(runCoreFontTests)),
     TestSuite(name: "package-catalog", file: "tests/PackageCatalogTests.swift",
               covers: ["Sources/PackageCatalog.swift", "Vendor/TeXCatalog/", "scripts/make_catalog.py"], kind: .headless(runPackageCatalogTests)),
     TestSuite(name: "package-installer", file: "tests/PackageInstallerTests.swift",

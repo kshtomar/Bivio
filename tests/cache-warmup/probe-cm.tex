@@ -1,0 +1,19 @@
+% Warm-up probe: scripts/build.sh compiles it to fill Bivio's seed cache, and the core-fonts
+% test builds it offline from that cache. Keep to the core in scripts/texcache_audit.py.
+\documentclass[11pt]{report}
+% Computer Modern asked for by name: OT1 (Type 1 from amsfonts) and T1 (EC metrics, cm-super).
+\usepackage[OT1,T1]{fontenc}
+\renewcommand{\rmdefault}{cmr}\renewcommand{\sfdefault}{cmss}\renewcommand{\ttdefault}{cmtt}
+\makeatletter
+% One line of the sample in every standard size, 5pt to 24.88pt, in the font #1 selects.
+\newcommand\probesizes[1]{\@for\probesize:=5,6,7,8,9,10,10.95,12,14.4,17.28,20.74,24.88\do{{\fontsize{\probesize}{\probesize}\selectfont#1\probesample}\par}}
+\makeatother
+\newcommand\probesample{Office fifty ffl 0123 \"o \'e \ss\ \textdegree\ \textemdash}
+% Roman, italic, slanted, small caps, bold, bold italic, typewriter and sans, after #1.
+\newcommand\probeshapes[1]{%
+  \probesizes{#1}\probesizes{#1\itshape}\probesizes{#1\slshape}\probesizes{#1\scshape}%
+  \probesizes{#1\bfseries}\probesizes{#1\bfseries\itshape}\probesizes{#1\ttfamily}\probesizes{#1\sffamily}}
+\begin{document}
+\probeshapes{}
+\probeshapes{\fontencoding{OT1}\selectfont}
+\end{document}
