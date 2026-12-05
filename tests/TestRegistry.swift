@@ -27,6 +27,7 @@ struct TestSuite {
 let sharedTestFiles = ["Sources/main.swift", "Sources/Tuning.swift", "tests/TestKit.swift", "tests/TestRegistry.swift", "scripts/build.sh", "scripts/test-changed.sh"]
 
 let testSuites: [TestSuite] = [
+    TestSuite(name:"one-copy",file:"tests/SingleCopyTests.swift",covers:["Sources/SingleCopy.swift","Sources/App.swift"],kind:.window(runSingleCopyTests)),
     TestSuite(name:"stalled-folders",file:"tests/StalledFolderTests.swift",covers:["Sources/FolderProbe.swift","Sources/App.swift"],kind:.window(runStalledFolderTests)),
     TestSuite(name:"files",file:"tests/SidebarMoveTests.swift",covers:["Sources/SidebarMoves.swift","Sources/FileActions.swift","Sources/BuildCleanup.swift","Sources/ProjectSidebar.swift","Sources/App.swift"],kind:.window(runSidebarMoveTests)),
     TestSuite(name:"diagnostics",file:"tests/DiagnosticsTests.swift",covers:["Sources/HangDiagnostics.swift","Sources/WorkQueues.swift","Sources/AgentBridge.swift"],kind:.window(runDiagnosticsTests)),

@@ -103,6 +103,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var waitingToOpen:URL?
     /// Answers "quit without saving?" when the folder won't take the edits (tests only).
     var confirmQuitWithoutSaving:(()->Bool)?
+    /// Another Bivio that takes this launch (see SingleCopy); this one then quits without opening anything.
+    var handOverTo:URL?
+    /// Files this launch was asked to open, passed on to handOverTo.
+    var handOverFiles:[URL]=[]
     var fingerprints: [String:String] = [:]
     var lastGoodPDF: URL?
     var lastCompiledRevision = -1
@@ -184,7 +188,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                           newSupport:support,oldSettings:UserDefaults.standard.persistentDomain(forName:"local.latexworkbench.editor"),prefs:prefs)
     }
 
+    /// Runs before AppKit delivers any file to open: another Bivio may take this launch (SingleCopy).
+    func applicationWillFinishLaunching(_ notification: Notification) {decideHandOver()}
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let handOverTo {handOver(to:handOverTo);return}   // opens nothing here: no project, settings or agent socket
         migrateFromLaTeXWorkbench()
         do {
             let cache = support.appendingPathComponent("TeXCache")
@@ -955,6 +962,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func quit(){NSApp.terminate(nil)}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        if handOverTo != nil {return .terminateNow}   // handed over: nothing was opened here
         // Unsaved edits and a folder that won't answer: ask rather than hang trying to save.
         if dirty,current != nil,let project,!folderProbe.responds(project) {
             guard confirmQuitWithoutSaving?() ?? askQuitWithoutSaving(project) else{return .terminateCancel}
@@ -971,8 +979,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     /// Closing the window quits; applicationShouldTerminate saves first, or asks if it can't.
     func windowShouldClose(_ sender:NSWindow)->Bool {NSApp.terminate(nil);return false}
-    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {window.makeKeyAndOrderFront(nil);return true}
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
+        guard handOverTo == nil,let window else{return false}
+        window.makeKeyAndOrderFront(nil);return true
+    }
     func application(_ sender:NSApplication,openFile filename:String)->Bool {
+        if handOverTo != nil {handOverFiles.append(URL(fileURLWithPath:filename));return true}   // the other Bivio opens it
         // Under a test run, AppKit offers the results folder from the command line as a file to open.
         guard AppController.testRoot == nil else {return false}
         openProject(URL(fileURLWithPath:filename));return true

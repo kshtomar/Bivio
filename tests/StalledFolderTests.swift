@@ -47,14 +47,20 @@ private func checkStalledFolders(_ app:AppController,_ t:TestReport) throws {
             "A stalled folder is reported within \(Tuning.Files.answerTimeout) s, and a second question isn't started while the first waits (\(String(format:"%.2f",firstTook)) s, then \(String(format:"%.3f",secondTook)) s; asked \(stall.asked)×)")
 
     // 2. Autosave while stalled keeps the edits in the editor, then saves once the folder answers.
+    //    A real stall also holds the background change check, which reads the folder, so the test
+    //    holds its queue too. (Left running, a check that finished during the stall reported the
+    //    folder answering again: CI, 2026-12-05.) One check runs during the stall on purpose.
+    let filesStalled=DispatchSemaphore(value:0)
+    WorkQueues.files.async{filesStalled.wait()}
     app.editor.insertText("Edited while stalled. ",replacementRange:NSRange(location:(app.editor.string as NSString).range(of:"Stall.").location,length:0))
     start=Date()
     _=waitUntil(Tuning.Editing.autosaveDelay+1.2,{false})
-    let responsive=Date().timeIntervalSince(start) < Tuning.Editing.autosaveDelay+2
+    app.pollFiles();_=waitUntil(0.3,{false})
+    let responsive=Date().timeIntervalSince(start) < Tuning.Editing.autosaveDelay+2.5
     let disk=(try? String(contentsOf:main,encoding:.utf8)) ?? ""
     t.check(responsive && app.dirty && disk == source && app.status.stringValue.contains("isn't answering"),
-            "While the folder is stalled, autosave keeps the edits in the editor, says why, and Bivio stays responsive (status: \(app.status.stringValue))")
-    stall.end();app.folderProbe.forget()
+            "While the folder is stalled, autosave keeps the edits in the editor, says why, and Bivio stays responsive, a change check included (status: \(app.status.stringValue))")
+    filesStalled.signal();stall.end();app.folderProbe.forget()
     let saved=waitUntil(Tuning.Projects.externalChangeCheckInterval+5,{!app.dirty && ((try? String(contentsOf:main,encoding:.utf8)) ?? "").contains("Edited while stalled")})
     t.check(saved,"Once the folder answers again, the edits are saved")
 

@@ -25,6 +25,15 @@ The build then warms the seed up so ordinary documents build offline: it compile
 
 The build compiles app and test sources, builds the standalone SyncTeX helper, copies package and symbol catalogs and licenses, regenerates MCP server/client bundles and plugin skill copies, includes example projects, generates the icon, and signs a staged app in `/private/tmp` before copying it back. The output is `build/Bivio.app`. Current app version: 0.5.2; local plugin/MCP version: 0.2.3. This personal build is ad-hoc signed; it is not a notarized public distribution.
 
+## Running a build
+
+Every copy of Bivio (the installed one, `build/Bivio.app`, a build in another worktree) has the app ID `local.bivio.editor`, and they share the settings, the last project and the agent socket. macOS keeps one privacy permission per app ID, tied to one copy's ad-hoc signature, so two copies running at once take the Documents permission from each other and ask again and again. `Sources/SingleCopy.swift` prevents that for ordinary launches (Finder, Spotlight, the Dock, `open`):
+
+- If Bivio is already running (it holds `~/Library/Application Support/Bivio/Running.lock`, which macOS frees when it quits or crashes), the launch passes its files to that Bivio, brings it to the front and quits before opening anything.
+- A copy outside `/Applications` and `~/Applications` opens the installed Bivio instead when that one's build number is the same or newer. A newer build (a change being tried out) starts as asked.
+
+To try a build itself, quit Bivio, then `open build/Bivio.app --args --this-copy`. Test runs and launches with `--project` or `--agent-socket` start as asked and leave the lock alone; the latter two share the installed Bivio's settings and permissions, so quit Bivio before pointing them at a project it has open.
+
 ## Timings and limits
 
 Every timing, limit and size Bivio uses lives in `Sources/Tuning.swift`, grouped by area (editing, preview, projects, compile, packages, agents), each with a one-line reason. Change a value there and rebuild: the app, the sandbox limits and the MCP server all follow. The MCP server and its command-line client read the values they need from `MCP/tuning.json`, which `scripts/build.sh` writes from the freshly built app (`Bivio --print-tuning`) before bundling them; it is generated and ignored by git, so never edit it. The `tuning` test suite fails if the README, `SECURITY.md` or the Help text quote an outdated value, or if the bundled MCP server was built from different values. A change to `Tuning.swift` runs every suite.
@@ -41,6 +50,8 @@ The default runner uses Git changes and the source-to-suite map in `tests/TestRe
 
 Reports go under `tests/artifacts/runs/<time>/`. See `TESTING.md` for prior evidence and limits. A test runner rebuilds first; a single suite can also be launched directly using `--test <suite> <fresh-results-folder>` on the built executable. Use new result folders to preserve old evidence.
 
+A run cleans up after itself. However it ends (passed, failed, Control-C, or its process stopped), it stops the test apps it started, and before it starts it stops test apps an earlier run left when it was killed outright. It tells macOS to forget `build/Bivio.app`, so Spotlight, Open With and the Dock offer only the installed Bivio. A passing suite keeps `results.txt`, its log and its screenshots, not its scratch projects and TeX cache (about 80 MB each); a failing suite keeps everything for debugging. Only the newest 10 runs are kept; folders in `runs/` named by hand are left alone. `./scripts/test-changed.sh --clean` does the same cleanup without running tests. A suite launched directly with `--test` is not cleaned up: quit it and delete its folder yourself.
+
 ## Install safely
 
 Quit the running app normally so its delegate saves source. Then:
@@ -49,7 +60,7 @@ Quit the running app normally so its delegate saves source. Then:
 ./scripts/install.sh
 ```
 
-The installer refuses while Bivio is running, copies the built bundle to `~/Applications/Bivio.app`, removes extended attributes, signs it and verifies the installed signature. `BIVIO_INSTALL_PATH` can select another destination; the plugin/client expect the standard path unless configured otherwise. Open the updated installed copy and verify the current project and live source through MCP before claiming a successful update. No installer step edits or moves user projects.
+The installer refuses while Bivio is running. It updates the Bivio you have rather than adding a copy: it copies the built bundle into a private staging folder, removes extended attributes, signs and verifies it there, then swaps it into `~/Applications/Bivio.app` whole, so no file from the older version stays inside and a failed install leaves the old app as it was. It verifies the installed signature, registers the installed app with macOS and tells macOS to forget `build/Bivio.app`. macOS kept Bivio's permissions when 0.5.2 replaced 0.5.1 in the same place (no request in the privacy log); a copy in another place is a different app to it and asks again. `BIVIO_INSTALL_PATH` can select another destination; the plugin/client expect the standard path unless configured otherwise. Open the updated installed copy and verify the current project and live source through MCP before claiming a successful update. No installer step edits or moves user projects.
 
 ## Keep the agent integration in sync
 

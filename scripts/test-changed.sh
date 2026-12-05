@@ -6,26 +6,74 @@
 #   scripts/test-changed.sh --all        every suite
 #   scripts/test-changed.sh --dry-run    show which suites would run; run nothing
 #   scripts/test-changed.sh --only a,b   run the named suites
+#   scripts/test-changed.sh --clean      clean up after earlier runs (below); run nothing
 #
 # Each suite lists the files it covers in tests/TestRegistry.swift; the built app prints that map
 # with --list-tests. A change to a shared file (build script, test kit, app entry point) runs every
 # suite, and so does a change to an app or test source that no suite claims, so nothing slips
 # through. Other files (documentation, notes) run nothing. Results go to tests/artifacts/runs/.
+#
+# A run leaves no test copies behind. However it ends (passed, failed, interrupted or stopped), it
+# stops the test apps it started, and before it starts it stops test apps an earlier run left when
+# it was cut short. macOS is told to forget the build copy, so Spotlight, Open With and the Dock
+# offer only the installed Bivio. A passing suite keeps its results and screenshots but not its
+# scratch projects and TeX cache (about 80 MB each); a failing one keeps everything. Only the
+# newest KEEP_RUNS runs are kept.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 APP="$ROOT/build/Bivio.app/Contents/MacOS/Bivio"
-BASE=HEAD; ALL=0; DRY=0; ONLY=""
+RUNS="$ROOT/tests/artifacts/runs"
+KEEP_RUNS=10
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+BASE=HEAD; ALL=0; DRY=0; ONLY=""; CLEAN=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --all) ALL=1 ;;
         --dry-run) DRY=1 ;;
         --only) shift; ONLY="${1:-}" ;;
-        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+        --clean) CLEAN=1 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) BASE="$1" ;;
     esac
     shift
 done
+
+# Cleaning up. Test apps of this checkout whose runner is gone (their parent is launchd) were left by
+# a run that was cut short; a run in progress elsewhere still owns its apps and is left alone.
+stop_leftover_tests() {
+    ps -axww -o pid=,ppid=,command= | while read -r pid ppid command; do
+        case "$command" in
+            "$APP --test "*) if [ "$ppid" = 1 ] && kill "$pid" 2>/dev/null; then echo "Stopped a test copy an earlier run left running (pid $pid)"; fi ;;
+        esac
+    done
+}
+forget_build_copy() { "$LSREGISTER" -u "$ROOT/build/Bivio.app" >/dev/null 2>&1 || true; }
+# A passing suite's folder: keep the results and screenshots, delete the rest. chmod first, so
+# folders a test made unreadable on purpose go too.
+strip_passed() {
+    [ -d "$1" ] || return 0
+    chmod -R u+rwX "$1" 2>/dev/null
+    find "$1" -mindepth 1 -maxdepth 1 ! -name results.txt ! -name results.json ! -name screenshots -exec rm -rf {} +
+}
+# Runs are named by their start time; anything else in the folder was put there by hand and stays.
+prune_runs() {
+    [ -d "$RUNS" ] || return 0
+    ls -1 "$RUNS" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | tail -n +$((KEEP_RUNS + 1)) | while read -r old; do
+        chmod -R u+rwX "$RUNS/$old" 2>/dev/null; rm -rf "${RUNS:?}/$old"
+    done
+}
+if [ "$CLEAN" = 1 ]; then
+    stop_leftover_tests
+    prune_runs
+    for log in "$RUNS"/*/*.log; do   # suites of the kept runs that passed
+        [ -f "$log" ] || continue
+        if tail -1 "$log" | grep -qE '^ALL .*PASSED'; then strip_passed "${log%.log}"; fi
+    done
+    forget_build_copy
+    echo "Cleaned up: $(ls -1 "$RUNS" 2>/dev/null | grep -cE '^[0-9]{8}-[0-9]{6}$') runs kept ($(du -sh "$RUNS" 2>/dev/null | cut -f1))"
+    exit 0
+fi
 
 # 1. What changed.
 CHANGED=""
@@ -45,6 +93,7 @@ if [ "$ALL" = 0 ] && [ -z "$ONLY" ]; then
 fi
 
 # 2. Build, so the tests run against the current code and the suite map is current.
+[ "$DRY" = 0 ] && stop_leftover_tests
 if [ "$DRY" = 0 ] || [ ! -x "$APP" ]; then
     echo "Building…"
     mkdir -p "$ROOT/build"
@@ -100,8 +149,20 @@ echo "Suites to run: $(printf '%s ' "${RUN[@]%%:*}")"
 
 # 4. Run them. Window suites open the app with a scratch settings store and Application Support
 #    folder, run, and quit on their own; the bridge suite also runs the MCP tests with node.
-OUT="$ROOT/tests/artifacts/runs/$(date +%Y%m%d-%H%M%S)"
+OUT="$RUNS/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
+# The test app running now, if any. Every suite's app runs in the background, so a signal reaches
+# this script at once and the app is stopped with it.
+CURRENT=""; sock=""
+finish() {
+    if [ -n "$CURRENT" ]; then kill "$CURRENT" 2>/dev/null; wait "$CURRENT" 2>/dev/null; CURRENT=""; fi
+    [ -n "$sock" ] && rm -f "$sock"
+    chmod -R u+rwX "$OUT" 2>/dev/null   # readable, so CI can upload a failing run
+    forget_build_copy
+    prune_runs
+}
+trap finish EXIT
+trap 'echo; echo "Stopped; test apps stopped and cleaned up." >&2; exit 130' INT TERM HUP
 wait_for() {   # pid seconds → the process's exit status, or 124 after the time limit
     local pid=$1 limit=$(( $2 * 10 )) i=0
     while kill -0 "$pid" 2>/dev/null; do
@@ -115,22 +176,22 @@ for entry in "${RUN[@]}"; do
     name="${entry%%:*}"; kind="${entry##*:}"; dir="$OUT/$name"; log="$OUT/$name.log"
     started=$(date +%s); printf '▶ %-22s' "$name"
     case "$kind" in
-        headless) "$APP" --test "$name" "$dir" > "$log" 2>&1; status=$? ;;
-        window) "$APP" --test "$name" "$dir" > "$log" 2>&1 & wait_for $! 600; status=$? ;;
+        headless|window) "$APP" --test "$name" "$dir" > "$log" 2>&1 & CURRENT=$!; wait_for "$CURRENT" 600; status=$? ;;
         bridge)
             sock_dir="$ROOT/tests/artifacts/sock"; mkdir -p "$sock_dir"; sock="$sock_dir/$name.sock"; rm -f "$sock"
-            "$APP" --test "$name" "$dir" --agent-socket "$sock" > "$log" 2>&1 & pid=$!
-            i=0; while [ ! -f "$dir/ready" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 1200 ]; do sleep 0.1; i=$((i + 1)); done
+            "$APP" --test "$name" "$dir" --agent-socket "$sock" > "$log" 2>&1 & CURRENT=$!
+            i=0; while [ ! -f "$dir/ready" ] && kill -0 "$CURRENT" 2>/dev/null && [ $i -lt 1200 ]; do sleep 0.1; i=$((i + 1)); done
             if [ -f "$dir/ready" ]; then
                 (cd MCP && BIVIO_TEST_ROOT="$dir" BIVIO_TEST_SOCKET="$sock" node tests/integration.mjs) >> "$log" 2>&1; status=$?
             else
                 status=1
             fi
-            kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$sock" ;;
+            kill "$CURRENT" 2>/dev/null; wait "$CURRENT" 2>/dev/null; rm -f "$sock"; sock="" ;;
     esac
+    CURRENT=""
     seconds=$(( $(date +%s) - started ))
     passed=$(grep -c '^PASS' "$log" 2>/dev/null); failed=$(grep -c '^FAIL' "$log" 2>/dev/null)
-    if [ "$status" = 0 ]; then echo "passed ($passed checks, ${seconds}s)"
+    if [ "$status" = 0 ]; then echo "passed ($passed checks, ${seconds}s)"; strip_passed "$dir"
     else
         FAILED=1; [ "$status" = 124 ] && why="timed out" || why="FAILED"
         echo "$why ($failed failing; ${seconds}s) — see $log"

@@ -63,6 +63,8 @@ See [BUILDING.md](BUILDING.md) for dependencies, building, safe installation, MC
 
 `build/Bivio.app` is the build output. Signing is staged in a temporary directory to avoid cloud-folder metadata races; the installed copy in `~/Applications` is separately signed and verified. This personal build is ad-hoc signed, not Apple-notarized for distribution.
 
+**One Bivio at a time.** Each build leaves a copy of Bivio that macOS knows by the same app ID as the installed one, and two copies running together fight over the settings, the agent socket and macOS's privacy permissions (each Allow for Documents went to one copy and was taken from the other, which asked again at once). So opening Bivio or a file while Bivio is running brings the running one to the front and opens the file there, and opening a build when an installed Bivio of the same or a newer build exists opens the installed one. To run a build itself, quit Bivio and use `open build/Bivio.app --args --this-copy`.
+
 ## Test evidence and limits
 
 Tests live in `tests/`, one suite per area, each covering specific source files. `scripts/test-changed.sh` runs only the suites that cover what changed since the last git commit (`--all` runs everything); see `TESTING.md`. The app is an early personal test build. It does not yet provide collaborative editing, full language-server completion, arbitrary external TeX tools such as Biber, or App Store distribution.

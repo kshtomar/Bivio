@@ -130,6 +130,13 @@ enum Tuning {
         static let replyWriteTimeout: TimeInterval = 30
     }
 
+    /// Starting Bivio when another copy may be running (Sources/SingleCopy.swift).
+    enum Launch {
+        /// A launch that finds Bivio already running waits at most this long to learn which process
+        /// it is (the running Bivio writes its ID right after taking the lock); otherwise it starts.
+        static let runningCopyWait: TimeInterval = 0.5
+    }
+
     /// The hang watchdog (HangDiagnostics), which writes reports to ~/Library/Logs/Bivio.
     enum Diagnostics {
         /// How often the watchdog checks the main thread and the thread count.
