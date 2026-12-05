@@ -23,7 +23,7 @@ extension AppController: NSMenuDelegate, NSTabViewDelegate {
             defaultsNote.font = .systemFont(ofSize:12);defaultsNote.textColor = .secondaryLabelColor
             let appearance=EditorSettingsController(app:self);editorSettings=appearance
             let shortcuts=ShortcutSettingsController(app:self);shortcutSettings=shortcuts
-            let compilation=stack([heading,defaultsRow,defaultsNote,row,note],vertical:true,spacing:14)
+            let compilation=stack([heading,defaultsRow,defaultsNote,row,note,failureStripSettings()],vertical:true,spacing:14)
             NSLayoutConstraint.activate([note.widthAnchor.constraint(equalToConstant:460),defaultsNote.widthAnchor.constraint(equalToConstant:460)])
             settingsTabs.translatesAutoresizingMaskIntoConstraints=false;host.addSubview(settingsTabs)
             for (id,title,contents) in [("compilation","Compilation",compilation),("editor","Editor",appearance.view),("shortcuts","Shortcuts",shortcuts.view)] {

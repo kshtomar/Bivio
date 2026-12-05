@@ -20,6 +20,7 @@ extension AppController {
         installButton.isHidden=installable.isEmpty
         installButton.isEnabled = !isBuilding && !isInstalling
         installBar.isHidden=missingPackages.isEmpty
+        updateFailureStrip()   // the Install bar explains a failure the packages cause; one bar at a time
     }
     /// The only path that lets the compiler download: a click on Install. Packages and fonts the
     /// bundle has download during the next build; other packages are installed from CTAN first.

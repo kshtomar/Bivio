@@ -33,7 +33,7 @@ let testSuites: [TestSuite] = [
     TestSuite(name:"diagnostics",file:"tests/DiagnosticsTests.swift",covers:["Sources/HangDiagnostics.swift","Sources/WorkQueues.swift","Sources/AgentBridge.swift"],kind:.window(runDiagnosticsTests)),
     TestSuite(name:"preview",file:"tests/PreviewTests.swift",covers:["Sources/SyncTeX.swift","Sources/App.swift"],kind:.window(runPreviewTests)),
     TestSuite(name:"tuning",file:"tests/TuningTests.swift",covers:["Sources/Tuning.swift","README.md","SECURITY.md","MCP/server.mjs","MCP/client.mjs","MCP/build.mjs"],kind:.window(runTuningTests)),
-    TestSuite(name:"build-failures",file:"tests/BuildFailureTests.swift",covers:["Sources/BuildDiagnostics.swift","Sources/Compiler.swift","Sources/App.swift","Sources/AgentAPI.swift"],kind:.window(runBuildFailureTests)),
+    TestSuite(name:"build-failures",file:"tests/BuildFailureTests.swift",covers:["Sources/BuildDiagnostics.swift","Sources/BuildReasons.swift","Sources/FailureStrip.swift","Sources/Compiler.swift","Sources/App.swift","Sources/AgentAPI.swift","Sources/AppPackages.swift","Sources/CompilerMenu.swift"],kind:.window(runBuildFailureTests)),
     TestSuite(name:"spelling",file:"tests/SpellingTests.swift",covers:["Sources/Spelling.swift","Sources/Editor.swift","Sources/App.swift"],kind:.window(runSpellingTests)),
     TestSuite(name:"project-sidebar",file:"tests/ProjectSidebarTests.swift",covers:["Sources/ProjectSidebar.swift","Sources/App.swift","Sources/FileActions.swift"],kind:.window(runProjectSidebarTests)),
     TestSuite(name:"project-storage",file:"tests/ProjectStorageTests.swift",covers:["Sources/ProjectStorage.swift"],kind:.headless(runProjectStorageTests)),

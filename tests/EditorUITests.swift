@@ -56,10 +56,11 @@ final class UITestRunner {
         let previous=app.lastGoodPDF
         app.editor.insertText("\n\\undefinedBivioCommand\n",replacementRange:NSRange(location:0,length:0))
         waitFor({!self.app.dirty && !self.app.isBuilding && self.app.lastBuildResult?.success == false}){
-            guard self.app.lastGoodPDF == previous,self.app.pdf.document?.string?.contains("Autosave confirmed") == true,!self.app.issueList.isEmpty,!self.app.logBox.isHidden else{
-                self.fail("Error did not preserve PDF or expose diagnostics");return
+            guard self.app.lastGoodPDF == previous,self.app.pdf.document?.string?.contains("Autosave confirmed") == true,!self.app.issueList.isEmpty,
+                  self.app.failureStrip?.isHidden == false,self.app.failureStrip?.titleLabel.stringValue == "Unknown command \\undefinedBivioCommand" else{
+                self.fail("Error did not preserve PDF or show why in the failure strip (\(self.app.failureStrip?.titleLabel.stringValue ?? "no strip"))");return
             }
-            self.record("invalid source shows errors and preserves last successful PDF")
+            self.record("invalid source shows why in the failure strip and preserves last successful PDF")
             let issue=self.app.issueList[0]
             _ = self.app.textView(self.app.logText,clickedOnLink:"issue:0",at:0)
             let selected=(self.app.editor.string as NSString).substring(with:self.app.editor.selectedRange())

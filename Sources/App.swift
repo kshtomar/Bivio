@@ -138,6 +138,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     /// Set only by the Install button: the next build may download packages.
     var downloadNextBuild = false
     var installBar: NSView!
+    /// Says why the last build failed, above the PDF (see FailureStrip.swift).
+    var failureStrip: BuildFailureStrip?
+    weak var failureStripWell: NSColorWell?
     let installLabel = NSTextField(wrappingLabelWithString: "")
     var installButton: NSButton!
     var packageBrowser: PackageBrowserController?
@@ -409,7 +412,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         pdf.setAccessibilityLabel("Compiled PDF preview")
         return column(buildbar,makePreviewBody())
     }
-    /// The Install bar sits above the PDF and is hidden until a build needs uninstalled packages.
+    /// Above the PDF: the failure strip (hidden until a build fails) and the Install bar (hidden until
+    /// a build needs packages that aren't installed).
     func makePreviewBody() -> NSView {
         installButton=button("Install",self,#selector(installMissingPackages)); installButton.bezelColor=accent
         installButton.setContentCompressionResistancePriority(.required,for:.horizontal)
@@ -439,8 +443,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         for child in [pdf,badge] as [NSView] {preview.addSubview(child);child.translatesAutoresizingMaskIntoConstraints=false}
         NSLayoutConstraint.activate([pdf.leadingAnchor.constraint(equalTo:preview.leadingAnchor),pdf.trailingAnchor.constraint(equalTo:preview.trailingAnchor),pdf.topAnchor.constraint(equalTo:preview.topAnchor),pdf.bottomAnchor.constraint(equalTo:preview.bottomAnchor),badge.centerXAnchor.constraint(equalTo:preview.centerXAnchor),badge.bottomAnchor.constraint(equalTo:preview.bottomAnchor,constant:-14),pageLabel.leadingAnchor.constraint(equalTo:badge.leadingAnchor,constant:12),pageLabel.trailingAnchor.constraint(equalTo:badge.trailingAnchor,constant:-12),pageLabel.topAnchor.constraint(equalTo:badge.topAnchor,constant:6),pageLabel.bottomAnchor.constraint(equalTo:badge.bottomAnchor,constant:-6)])
         badge.isHidden=true
-        let body=NSStackView(views:[bar,viewing,preview]);body.orientation = .vertical;body.spacing=0;body.distribution = .fill
-        for child in [bar,viewing,preview] {child.widthAnchor.constraint(equalTo:body.widthAnchor).isActive=true}
+        let failure=makeFailureStrip()
+        let body=NSStackView(views:[failure,bar,viewing,preview]);body.orientation = .vertical;body.spacing=0;body.distribution = .fill
+        for child in [failure,bar,viewing,preview] {child.widthAnchor.constraint(equalTo:body.widthAnchor).isActive=true}
         preview.setContentHuggingPriority(.init(1),for:.vertical)
         return body
     }
@@ -559,7 +564,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         engine=manifest?["engine"].flatMap(TeXEngine.init(rawValue:)) ?? (manifest == nil ? availableDefaultEngine : .builtin); fillEngineMenu()
         main = !isDir.boolValue && url.pathExtension == "tex" ? url :
             (savedMain.flatMap{fm.fileExists(atPath:$0.path) ? $0 : nil} ?? files.first{ $0.pathExtension == "tex" && (try? String(contentsOf:$0,encoding:.utf8))?.contains("\\documentclass") == true } ?? files.first{$0.pathExtension == "tex"})
-        current=nil;dirty=false;loadedText="";lastBuildResult=nil;issueList=[];savedLog="";lastCompiledRevision = -1;pendingForward=nil;syncRequest=UUID();pendingExport=false;exportedPDF=nil;lastGoodPDF=nil;exportMenuItem?.isEnabled=false;pdf.document=nil;viewingFile=nil;viewingBar?.isHidden=true;updatePage()
+        current=nil;dirty=false;loadedText="";lastBuildResult=nil;issueList=[];savedLog="";lastCompiledRevision = -1;pendingForward=nil;syncRequest=UUID();pendingExport=false;exportedPDF=nil;lastGoodPDF=nil;exportMenuItem?.isEnabled=false;pdf.document=nil;viewingFile=nil;viewingBar?.isHidden=true;updatePage();updateFailureStrip()
         projectTitle.stringValue=project!.lastPathComponent; window.title="\(project!.lastPathComponent) — Bivio"
         window.representedURL=project; prefs.set(project!.path,forKey:"lastProject")
         refreshFiles()
@@ -750,7 +755,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                     if !result.cancelled {self.missingPackages=missing}
                     self.updateInstallBar()
                     self.agentBuildGeneration += 1;self.lastBuildResult=result; self.issueList=result.issues; self.savedLog=result.log
-                    self.renderLog()
+                    self.renderLog(); self.updateFailureStrip()
                     if result.success,let u=result.pdf,self.viewingFile != nil {
                         // A project file is on show: keep it there; Back to Document PDF shows this build.
                         self.lastGoodPDF=u;self.lastCompiledRevision=buildRevision;self.exportMenuItem.isEnabled=true
@@ -781,7 +786,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
                         if self.pendingExport {self.pendingExport=false;self.status.stringValue="PDF not exported — install the missing packages first"}
                     } else {
                         self.status.stringValue=self.lastGoodPDF == nil ? "Build failed • No PDF produced" : "Build failed • Last successful PDF kept"
-                        self.logMenuItem.toolTip="Build Errors"; self.setLogVisible(true)
+                        // The failure strip says why; the build log opens only when asked (Details).
+                        self.logMenuItem.toolTip="Build Errors"
                         self.pendingForward=nil
                         if self.pendingExport {self.pendingExport=false;self.status.stringValue="PDF not exported — fix the build errors first"}
                     }
@@ -910,7 +916,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func setLogVisible(_ visible:Bool) {
         logMenuItem.state=visible ? .on : .off
-        logVisible=visible;logBox.isHidden = !visible
+        logVisible=visible;logBox.isHidden = !visible;failureStrip?.setDetailsShown(visible)
         logHeight.constant=visible ? 200 : 0
         window.contentView?.layoutSubtreeIfNeeded()
     }
@@ -955,7 +961,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         }
     }
     /// Help → Quick Start. Quotes current values from Tuning, so it never goes out of date.
-    static var quickStartText:String {"Open a folder or .tex file. Edits save locally after \(Tuning.Editing.autosaveDelay) seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. Build log shows clickable error locations. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project."}
+    static var quickStartText:String {"Open a folder or .tex file. Edits save locally after \(Tuning.Editing.autosaveDelay) seconds; Build → Auto Compile rebuilds the PDF. ⌘Enter recompiles, ⌘S saves, ⌘F searches, and ⌘E exports the PDF. Double click a source word to find it in the PDF; triple click the PDF to open the corresponding source. ⌘J shows the cursor in the PDF; ⇧⌘J shows the PDF selection in the source. SyncTeX maps typeset locations; macros, equations and generated text may resolve to the containing source line. Right click a TeX file to set the main document, marked with a star in Files. Insert adds common LaTeX structures. ⌘3 opens Symbols: sketch a symbol, choose a match, then copy or insert its LaTeX command. When a build fails, a strip above the PDF says why, with a link to the line; Details there (or View → Build Log) shows the compiler's full output. Packages are never downloaded on their own: when a document needs one that isn't installed, click Install in the bar above the PDF.\n\nFile → Open Sample Report opens an editable copy of a short example report. The bundled original is unchanged. A previous file version is kept in .bivio/backups inside each project."}
     @objc func about(){
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
         alert("Bivio", "Version \(version)\nNative LaTeX editor, local compilation and PDF preview.\n\nSymbols: Detexify catalog and previews (MIT), with handwriting data from Detexify contributors (ODbL 1.0). Licenses and attribution are included in the app bundle.")
