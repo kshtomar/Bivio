@@ -124,4 +124,43 @@ private func checkSidebarMoves(_ app:AppController,_ t:TestReport) throws {
     t.check(before.count > 1 && buildFolders() == [shown ?? "?"] && app.lastGoodPDF.map{fm.fileExists(atPath:$0.path)} == true,
             "Deleting old builds keeps only the build in the preview (left: \(buildFolders()))")
     t.check(NSApp.mainMenu?.items.first(where:{$0.submenu?.title == "Build"})?.submenu?.items.contains{$0.title == "Delete Old Builds…"} == true,"Build → Delete Old Builds… is in the menu")
+
+    try checkMultipleSelection(app,t,root)
 }
+
+/// Shift/Command-click selects several items without opening them; dragging moves them all, and an
+/// item inside a selected folder moves with the folder rather than separately.
+private func checkMultipleSelection(_ app:AppController,_ t:TestReport,_ root:URL) throws {
+    let fm=FileManager.default
+    let bin=root.appendingPathComponent("bin"),pack=root.appendingPathComponent("pack"),inner=pack.appendingPathComponent("inner.tex")
+    try fm.createDirectory(at:bin,withIntermediateDirectories:true);try fm.createDirectory(at:pack,withIntermediateDirectories:true)
+    let loose=(1...3).map{root.appendingPathComponent("m\($0).tex")}
+    for file in loose+[inner] {try "Text.\n".write(to:file,atomically:true,encoding:.utf8)}
+    app.refreshFiles();app.expandedFolders.formUnion([pack.path,bin.path]);app.refreshSidebar()
+    func real(_ url:URL?)->String {url.map{Sandbox.real($0)} ?? "nil"}
+    t.check(app.fileTable.allowsMultipleSelection,"Files allows selecting several items")
+    t.check(app.topLevelSidebarItems([pack,inner,loose[0],loose[0]]).map{real($0)} == [real(pack),real(loose[0])],"An item inside a selected folder, or listed twice, counts once")
+
+    // Selecting several rows opens none of them.
+    let open=app.current
+    let rows=loose.compactMap{app.sidebarRow(for:$0)}
+    app.fileTable.selectRowIndexes(IndexSet(rows),byExtendingSelection:false)
+    _=waitUntil(0.3,{false})
+    t.check(rows.count == 3 && app.fileTable.selectedRowIndexes.count == 3 && real(app.current) == real(open),"Selecting several files opens none of them (open: \(app.current?.lastPathComponent ?? "none"))")
+
+    // Dragging the selection moves all of it, and it stays selected in its new place.
+    guard let binRow=app.sidebarRow(for:bin) else {t.fail("The bin folder is listed");return}
+    let drag=TestDrag(loose,from:app.fileTable)
+    let accepted=app.tableView(app.fileTable,validateDrop:drag,proposedRow:binRow,proposedDropOperation:.on) == .move
+        && app.tableView(app.fileTable,acceptDrop:drag,row:binRow,dropOperation:.on)
+    let moved=loose.map{bin.appendingPathComponent($0.lastPathComponent)}
+    let selected=Set(app.fileTable.selectedRowIndexes.compactMap{app.sidebarRows.indices.contains($0) ? real(app.sidebarRows[$0].url) : nil})
+    t.check(accepted && moved.allSatisfy{fm.fileExists(atPath:$0.path)} && loose.allSatisfy{!fm.fileExists(atPath:$0.path)} && selected == Set(moved.map{real($0)}),
+            "Dragging three selected files moves all three, and they stay selected (\(selected.count) selected)")
+
+    // A folder and a file inside it, dragged together, move as one.
+    try app.moveSidebarItems([pack,inner],into:bin)
+    t.check(fm.fileExists(atPath:bin.appendingPathComponent("pack/inner.tex").path) && !fm.fileExists(atPath:pack.path) && !fm.fileExists(atPath:bin.appendingPathComponent("inner.tex").path),
+            "A folder dragged with a file inside it moves once, with the file still inside")
+}
+

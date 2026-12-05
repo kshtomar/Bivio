@@ -18,6 +18,8 @@ extension AppController {
 
     func refreshSidebar(select selection:URL?=nil) {
         guard let project else{return}
+        // Keep a selection of several items (being gathered to drag) across a refresh.
+        let kept=selection == nil && fileTable.selectedRowIndexes.count > 1 ? fileTable.selectedRowIndexes.compactMap{sidebarRows.indices.contains($0) && !sidebarRows[$0].pending ? sidebarRows[$0].url : nil} : []
         let oldSelection=selection ?? (sidebarRows.indices.contains(fileTable.selectedRow) ? sidebarRows[fileTable.selectedRow].url : current)
         let editing=creationField?.currentEditor() != nil
         var rows:[ProjectSidebarRow]=[]
@@ -47,7 +49,8 @@ extension AppController {
         }
         append(project,0);sidebarRows=rows
         let wasChanging=changing;changing=true;fileTable.reloadData()
-        if let selected=oldSelection.flatMap({sidebarRow(for:$0)}) {fileTable.selectRowIndexes(IndexSet(integer:selected),byExtendingSelection:false)}
+        if kept.count > 1 {fileTable.selectRowIndexes(IndexSet(kept.compactMap{sidebarRow(for:$0)}),byExtendingSelection:false)}
+        else if let selected=oldSelection.flatMap({sidebarRow(for:$0)}) {fileTable.selectRowIndexes(IndexSet(integer:selected),byExtendingSelection:false)}
         else {fileTable.deselectAll(nil)}
         changing=wasChanging
         if editing {focusCreationField()}

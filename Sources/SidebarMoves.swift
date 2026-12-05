@@ -8,6 +8,8 @@ import AppKit
 ///   into itself or a folder inside it, and nothing replaces an existing file or folder.
 /// - The open file, the main document and the exported PDF follow the items they belong to, like a
 ///   rename. TeX references such as \input{chapter} are not rewritten.
+/// - Shift- or Command-click to select several files and folders, then drag any of them to move them
+///   all. An item inside a selected folder moves with that folder.
 /// - Dragging out of the sidebar to Finder or another app copies; it never moves a file out of the
 ///   project.
 extension AppController {
@@ -15,6 +17,7 @@ extension AppController {
     /// Lets the file table start drags of its rows and accept drops of them.
     func configureSidebarDragAndDrop() {
         fileTable.registerForDraggedTypes([.fileURL])   // move within, copy out: ProjectFileTable
+        fileTable.allowsMultipleSelection=true           // Shift/Command-click several, drag them together
         fileTable.draggingDestinationFeedbackStyle = .regular
     }
 
@@ -32,7 +35,15 @@ extension AppController {
     /// Whether every item can move into `folder`: all inside the project, the folder is the project
     /// or a real folder inside it, no folder goes into itself or a folder inside it, and at least one
     /// item isn't there already.
-    func canMoveSidebarItems(_ items:[URL],into folder:URL)->Bool {
+    /// The items to move: each once, leaving out any inside another selected folder (it moves with it).
+    func topLevelSidebarItems(_ items:[URL])->[URL] {
+        var seen=Set<String>()
+        let unique=items.filter{seen.insert(Sandbox.real($0)).inserted}
+        let paths=unique.map{Sandbox.real($0)}
+        return unique.filter{item in let real=Sandbox.real(item);return !paths.contains{real.hasPrefix($0+"/")}}
+    }
+    func canMoveSidebarItems(_ all:[URL],into folder:URL)->Bool {
+        let items=topLevelSidebarItems(all)
         guard let project,!items.isEmpty else{return false}
         let root=Sandbox.real(project),target=Sandbox.real(folder)
         guard target == root || isInsideProject(folder,root:project),
@@ -50,7 +61,8 @@ extension AppController {
 
     /// Moves the items into `folder` and returns their new locations. Saves the open file first;
     /// refuses during a build and before moving anything if a name is already taken there.
-    @discardableResult func moveSidebarItems(_ items:[URL],into folder:URL) throws->[URL] {
+    @discardableResult func moveSidebarItems(_ all:[URL],into folder:URL) throws->[URL] {
+        let items=topLevelSidebarItems(all)
         guard !isBuilding else{throw ProjectFileError.building}
         guard canMoveSidebarItems(items,into:folder),let project else{throw ProjectFileError.cannotMove}
         let target=Sandbox.real(folder)
@@ -91,6 +103,11 @@ extension AppController {
         expandedFolders.insert(folder.path)
         refreshFiles();fingerprints=snapshot(project)
         if let first=moves.first?.to {revealSidebarFile(first)}
+        if moves.count > 1 {   // keep everything that moved selected, in its new place
+            let wasChanging=changing;changing=true
+            fileTable.selectRowIndexes(IndexSet(moves.compactMap{sidebarRow(for:$0.to)}),byExtendingSelection:false)
+            changing=wasChanging
+        }
         status.stringValue=moves.count == 1 ? "Moved \(moves[0].to.lastPathComponent) to \(folder.path == project.path ? "the top of the project" : relative(folder))" : "Moved \(moves.count) items"
         if wasMain || auto.state == .on {requestBuild()}
         return moves.map(\.to)

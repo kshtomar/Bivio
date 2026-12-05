@@ -484,7 +484,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     func tableViewSelectionDidChange(_ notification:Notification) {
         guard !changing, let table=notification.object as? NSTableView else { return }
-        if table === fileTable, sidebarRows.indices.contains(table.selectedRow) {
+        // Shift- and Command-clicks only build a selection of several items (to drag together); a
+        // plain click on one item opens the file or opens and closes the folder, as before.
+        let extending=NSApp.currentEvent.map{!$0.modifierFlags.intersection([.shift,.command]).isEmpty && $0.type == .leftMouseDown} ?? false
+        if table === fileTable, table.selectedRowIndexes.count == 1, !extending, sidebarRows.indices.contains(table.selectedRow) {
             let row=sidebarRows[table.selectedRow]
             if row.pending {focusCreationField()} else if row.directory {toggleSidebarFolder(row.url)} else {selectFile(row.url)}
         }
