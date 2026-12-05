@@ -18,10 +18,13 @@ enum WorkQueues {
     /// The agent bridge: accepting connections, reading requests and writing replies. It reacts to
     /// socket events, so a connection that is waiting holds no thread.
     static let agentBridge = DispatchQueue(label: "Bivio.agentBridge", qos: .userInitiated)
+    /// Checking the open project for changes made outside Bivio, off the main thread, so a project
+    /// folder that stops answering (a stalled iCloud Drive) can't freeze Bivio.
+    static let files = DispatchQueue(label: "Bivio.files", qos: .utility)
     /// Rendered examples in package descriptions.
     static let previews = DispatchQueue(label: "Bivio.previews", qos: .utility)
 
-    static let all = [build, packages, syncTeX, symbols, agentBridge, previews]
+    static let all = [build, packages, syncTeX, symbols, agentBridge, files, previews]
 }
 
 /// Intervals for Instruments' Points of Interest track: compiles, PDF swaps, SyncTeX lookups and

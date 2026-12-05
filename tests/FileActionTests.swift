@@ -49,7 +49,9 @@ final class FileActionTestRunner {
         try require(!app.files.contains{$0.lastPathComponent == "not-an-image.png" || $0.lastPathComponent == ".hidden.png"},"Image-named directory or hidden file listed")
         let added=root.appendingPathComponent("added.jpeg")
         try FileManager.default.copyItem(at:root.appendingPathComponent("figures/photo.jpeg"),to:added)
+        // The change check runs in the background (WorkQueues.files); wait for it to report.
         app.pollFiles()
+        _=waitUntil(10,{!app.pollInFlight && app.files.contains{$0.path == added.path}})
         try require(app.files.contains{$0.path == added.path},"Externally added image not detected")
         record("PNG, JPG and JPEG appear, including nested folders and uppercase extensions; new images refresh automatically")
         let current=app.current,source=app.editor.string

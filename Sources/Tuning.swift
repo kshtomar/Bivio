@@ -47,6 +47,14 @@ enum Tuning {
         static let rememberedProjects = 200
     }
 
+    /// Project folders that stop answering (iCloud Drive, network or external disks); see FolderProbe.
+    enum Files {
+        /// The main thread waits at most this long to learn whether the project folder answers.
+        static let answerTimeout: TimeInterval = 0.5
+        /// An answer counts for this long, so saving while typing doesn't ask every time.
+        static let answerReuse: TimeInterval = 1
+    }
+
     /// Compiling, and the helpers that run in the sandbox.
     enum Compile {
         /// A build that runs longer than this is stopped and reported as a timeout.

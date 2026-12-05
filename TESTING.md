@@ -1,5 +1,9 @@
 # Bivio validation
 
+## Project folders that stop answering (iCloud Drive)
+
+Watchdog reports from 0.5.0 showed the main thread waiting 80 to 900 s on iCloud Drive in the outside-change check, and 0.5.1 hung at launch in `getxattr` on the project's `.bivio` folder while `xattr` from Terminal hung on the same folder. New suite: `stalled-folders` (7, window), with a probe that blocks until released: the probe gives up within 0.5 s and starts no second question, autosave keeps the edits and saves once the folder answers, the change check runs off the main thread one at a time and still notices new files, opening a project waits then opens, and quitting with unsaved edits asks instead of hanging. A full `--all` run passed all 30 suites (485 checks).
+
 ## Files sidebar: drag to move, right-click menu, deleting old builds
 
 New suite: `files` (16, window). Through the table's real drag-and-drop data source: moving a file onto a folder, dropping on or beside a file or below the last row, refusing drags from outside the sidebar, moving within and copying out, a moved folder carrying the open file and staying expanded, a moved main document staying the main document in `.bivio/project.json`, and a name clash leaving both files untouched with a message naming the folder. The right-click menu on a file, a folder and the empty area holds every File menu item once, and New Folder goes into the folder clicked. Build → Delete Old Builds asks first, deletes nothing on Cancel, and keeps only the build in the preview. A full `--all` run passed all 29 suites (478 checks).

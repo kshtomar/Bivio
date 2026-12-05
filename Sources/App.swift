@@ -93,6 +93,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     var highlightTimer: Timer?
     var pollTimer: Timer?
+    /// Asks whether a project folder answers before the main thread touches it (see FolderProbe).
+    let folderProbe=FolderProbe()
+    /// The project folder didn't answer last time it was asked (shown in the status line).
+    var folderStalled=false
+    /// A change check is running on WorkQueues.files; no second one starts meanwhile.
+    var pollInFlight=false
+    /// A project waiting for its folder to answer before it opens (see openProjectWhenAnswering).
+    var waitingToOpen:URL?
+    /// Answers "quit without saving?" when the folder won't take the edits (tests only).
+    var confirmQuitWithoutSaving:(()->Bool)?
     var fingerprints: [String:String] = [:]
     var lastGoodPDF: URL?
     var lastCompiledRevision = -1
@@ -195,11 +205,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             setupMenu(); setupWindow(); applyEditorPreferences();refreshShortcutMenus()
             auto.state = prefs.object(forKey:"auto") == nil || prefs.bool(forKey:"auto") ? .on : .off
             let args = ProcessInfo.processInfo.arguments
-            if let i = args.firstIndex(of:"--project"), args.count > i+1 {
-                openProject(URL(fileURLWithPath:args[i+1]))
-            } else if let path = prefs.string(forKey:"lastProject") {
-                if fm.fileExists(atPath:path) {openProject(URL(fileURLWithPath:path))} else {openExample("Welcome")}
-            } else { openExample("Welcome") }
+            // The agent bridge and the watchdog start first: they don't need the project, and keep
+            // working while Bivio waits for a project folder that isn't answering.
             // Always Agent/bivio.sock (where the MCP server looks), whatever the app's ID.
             let socketPath: String
             if let i=args.firstIndex(of:"--agent-socket"),args.count>i+1 {socketPath=args[i+1]}
@@ -207,6 +214,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             do {agentBridge=try BivioAgentBridge(app:self,path:socketPath)}
             catch {fputs("Bivio agent bridge: \(error.localizedDescription)\n",stderr)}
             if AppController.testRoot == nil {hangDiagnostics=HangDiagnostics(folder:diagnosticsFolder);hangDiagnostics?.start()}
+            if let i = args.firstIndex(of:"--project"), args.count > i+1 {
+                openProjectWhenAnswering(URL(fileURLWithPath:args[i+1]))
+            } else if let path = prefs.string(forKey:"lastProject") {
+                openProjectWhenAnswering(URL(fileURLWithPath:path))
+            } else { openExample("Welcome") }
             window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
             pollTimer = Timer.scheduledTimer(withTimeInterval:Tuning.Projects.externalChangeCheckInterval,repeats:true) { [weak self] _ in self?.pollFiles() }
         } catch { alert("Could not start Bivio",error.localizedDescription) }
@@ -519,6 +531,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     /// an agent may reopen them later without asking (see agentOpenProject).
     func openProject(_ url:URL,byAgent:Bool=false) {
         guard saveCurrent() else{return}
+        guard folderProbe.responds(url.deletingLastPathComponent()) else {
+            status.stringValue="Can't open \(url.lastPathComponent): its folder isn't answering (iCloud Drive or its disk may be stalled). Try again in a moment."
+            return
+        }
+        waitingToOpen=nil   // opening a project ends any wait for another to answer
         var isDir:ObjCBool=false; guard fm.fileExists(atPath:url.path,isDirectory:&isDir) else{return}
         let root=isDir.boolValue ? url : url.deletingLastPathComponent()
         do {try migrateProjectStorage(in:root)}
@@ -546,9 +563,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         if main != nil {requestBuild()}
     }
     func selectFile(_ url:URL) {
-        if isProjectPreviewFile(url) {openProjectPreview(url);return}
+        if isProjectPreviewFile(url) {guard projectFolderAnswers("Can't show \(url.lastPathComponent) yet") else{return};openProjectPreview(url);return}
         guard current?.standardizedFileURL.path != url.standardizedFileURL.path else{revealSidebarFile(url);return}
-        guard saveCurrent() else{refreshFiles();return}
+        guard saveCurrent() else{return}
+        guard projectFolderAnswers("Can't open \(url.lastPathComponent) yet") else{return}
         do {
             let source=try String(contentsOf:url,encoding:.utf8)
             current=url; loadedText=source; dirty=false; setEditor(source)
@@ -613,6 +631,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     @discardableResult func saveCurrent(interactive:Bool=true)->Bool {
         saveTimer?.invalidate()
         guard dirty,let current=current else{return true}
+        guard projectFolderAnswers("Not saved yet") else {
+            // Try again shortly; the edits stay in the editor meanwhile.
+            saveTimer=Timer.scheduledTimer(withTimeInterval:Tuning.Projects.externalChangeCheckInterval,repeats:false){[weak self] _ in
+                guard let self,self.saveCurrent() else{return}
+                if self.auto.state == .on {self.requestBuild()}
+            }
+            return false
+        }
         do {
             let disk=try String(contentsOf:current,encoding:.utf8)
             if disk != loadedText {
@@ -649,21 +675,41 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             try JSONSerialization.data(withJSONObject:settings,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
         } catch {status.stringValue="Could not save project settings: \(error.localizedDescription)"}
     }
+    /// Checks the project for changes made outside Bivio (every Tuning.Projects.externalChangeCheckInterval).
+    /// The folder is read on WorkQueues.files, one check at a time, so a folder that stops answering
+    /// holds that queue, not the main thread; checks simply pause until it answers again.
     func pollFiles() {
-        guard let project=project else{return}
-        let now=snapshot(project); guard now != fingerprints else{return}
-        fingerprints=now
-        if let current=current,!dirty,let disk=try? String(contentsOf:current,encoding:.utf8),disk != loadedText {
-            let selection=editor.selectedRange(); loadedText=disk; setEditor(disk)
-            editor.setSelectedRange(NSRange(location:min(selection.location,(disk as NSString).length),length:0)); updateOutline()
+        guard let project=project,!pollInFlight else{return}
+        pollInFlight=true
+        let open=current,unsaved=dirty,token=session
+        WorkQueues.files.async { [weak self] in
+            guard let self else{return}
+            let now=self.snapshot(project)
+            let disk=unsaved ? nil : open.flatMap{try? String(contentsOf:$0,encoding:.utf8)}
+            let listed=self.sourceFiles(project)
+            // Back on the main thread through its run loop (common modes), so the result also lands
+            // while a menu, a modal panel or another main-queue task is running.
+            let main=CFRunLoopGetMain()
+            CFRunLoopPerformBlock(main,CFRunLoopMode.commonModes.rawValue) {
+                self.pollInFlight=false
+                if self.folderStalled {self.folderStalled=false;self.status.stringValue="\(project.lastPathComponent) is answering again"}
+                guard self.session == token,now != self.fingerprints else{return}
+                self.fingerprints=now
+                if let open,self.current == open,!self.dirty,let disk,disk != self.loadedText {
+                    let selection=self.editor.selectedRange(); self.loadedText=disk; self.setEditor(disk)
+                    self.editor.setSelectedRange(NSRange(location:min(selection.location,(disk as NSString).length),length:0)); self.updateOutline()
+                }
+                self.files=listed;self.refreshSidebar()
+                self.revision += 1
+                if self.auto.state == .on {self.requestBuild()}
+            }
+            CFRunLoopWakeUp(main)
         }
-        refreshFiles()
-        revision += 1
-        if auto.state == .on {requestBuild()}
     }
     func requestBuild() {
         guard saveCurrent(),let main=main,let project=project else{return}
         if isBuilding || isInstalling {buildAgain=true; return}
+        guard projectFolderAnswers("Not compiled yet") else{return}
         let builds:URL
         do {builds=try projectBuildsFolder(in:project)} catch {status.stringValue=error.localizedDescription;return}
         isBuilding=true; buildAgain=false; let token=session; let buildRevision=revision
@@ -909,9 +955,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     }
     @objc func quit(){NSApp.terminate(nil)}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        // Unsaved edits and a folder that won't answer: ask rather than hang trying to save.
+        if dirty,current != nil,let project,!folderProbe.responds(project) {
+            guard confirmQuitWithoutSaving?() ?? askQuitWithoutSaving(project) else{return .terminateCancel}
+            compiler?.cancel();return .terminateNow
+        }
         guard saveCurrent() else{return .terminateCancel};compiler?.cancel();return .terminateNow
     }
-    func windowShouldClose(_ sender:NSWindow)->Bool {if saveCurrent(){NSApp.terminate(nil)};return false}
+    func askQuitWithoutSaving(_ project:URL)->Bool {
+        let alert=NSAlert()
+        alert.messageText="Quit without saving your latest edits?"
+        alert.informativeText="The folder \(project.lastPathComponent) isn't answering (iCloud Drive or its disk may be stalled), so Bivio can't save there now. Keep Bivio open and it will save as soon as the folder answers, or copy your text somewhere else first."
+        alert.addButton(withTitle:"Keep Bivio Open");alert.addButton(withTitle:"Quit Without Saving")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+    /// Closing the window quits; applicationShouldTerminate saves first, or asks if it can't.
+    func windowShouldClose(_ sender:NSWindow)->Bool {NSApp.terminate(nil);return false}
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {window.makeKeyAndOrderFront(nil);return true}
     func application(_ sender:NSApplication,openFile filename:String)->Bool {
         // Under a test run, AppKit offers the results folder from the command line as a file to open.
