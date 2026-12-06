@@ -86,6 +86,17 @@ case "compare":
         if flag("--json") { print(json(r.dictionary)) } else { print(r.summary) }
     } catch { fail("\(error)", code: 3) }
 
+case "images":
+    guard args.count >= 2 else { fail("usage: pdf2tex images file.pdf") }
+    do {
+        let src = try PDFSource(url: URL(fileURLWithPath: args[1]))
+        for i in 0..<src.pageCount {
+            for img in src.page(i).images {
+                print("page \(i + 1) \(img.pixelWidth)x\(img.pixelHeight) \(img.fileExtension) at \(img.rect.minX.fmt()),\(img.rect.minY.fmt()) \(img.rect.width.fmt())x\(img.rect.height.fmt()) hash \(img.hash.prefix(24))…")
+            }
+        }
+    } catch { fail("\(error)", code: 3) }
+
 case "metadata":
     guard args.count >= 2 else { fail("usage: pdf2tex metadata in.pdf") }
     do {

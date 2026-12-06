@@ -68,17 +68,23 @@ extension Reconstructor {
         var used = Set<String>()
         var out: [String] = []
         let metaNames = Set(meta.packages.map { $0.name })
+        let metaGeometry = meta.packages.first { $0.name == "geometry" && $0.options != nil }
         for p in meta.packages where compatible(p.name, engine: engine) {
-            if p.name == "geometry" { continue }   // written below, with the measured layout
+            if p.name == "geometry" && p.options == nil { continue }   // written below, with the measured layout
             if p.name == "hyperref" { continue }   // last
             if ["inputenc"].contains(p.name) && engine != "pdflatex" { continue }
             out.append("\\usepackage\(p.options.map { "[\($0)]" } ?? ""){\(p.name)}")
             used.insert(p.name)
         }
 
-        // Geometry from the measured text block.
-        out.insert(geometryLine(paper: paper, pw: pw, ph: ph), at: 0)
-        used.insert("geometry")
+        // Geometry: the metadata's own options, nothing when the class's default layout is what the
+        // page shows, otherwise the measured text block.
+        if metaGeometry != nil {
+            used.insert("geometry")
+        } else if let g = geometryLine(paper: paper, pw: pw, ph: ph, cls: cls, opts: opts) {
+            out.insert(g, at: 0)
+            used.insert("geometry")
+        }
 
         // Fonts: the packages unless the metadata already loads font packages; the font choices
         // (\setmainfont, the default family) either way.
@@ -113,7 +119,8 @@ extension Reconstructor {
         let mtr = layout.metrics
         if noIndentDocument {
             out.append("\\setlength{\\parindent}{0pt}")
-            if mtr.parSkip > 1 { out.append("\\setlength{\\parskip}{\(mtr.parSkip.fmt(1))bp}") }
+            let gap = median(parskipGaps)
+            if gap > 1 { out.append("\\setlength{\\parskip}{\(gap.fmt(1))bp}") }
         } else {
             // The standard classes' \parindent: 15pt, 17pt and 1.5em of cmr12.
             let def = size == 11 ? 17.0 : size == 12 ? 17.61 : 15.0
@@ -146,22 +153,44 @@ extension Reconstructor {
         return lines.joined(separator: "\n")
     }
 
-    var noIndentDocument: Bool {
-        // No paragraph in the body starts indented, and paragraphs are separated by space instead.
-        // Paragraphs right after a heading or a display never show an indent, so they don't count.
-        var indented = 0, flush = 0
-        var previousIsParagraph = false
-        for e in elements {
-            if case .paragraph(let parts, let indent, let align) = e.kind, align == .justified, case .text? = parts.first {
-                if previousIsParagraph { if indent { indented += 1 } else { flush += 1 } }
-                previousIsParagraph = true
-            } else { previousIsParagraph = false }
-        }
-        return indented == 0 && flush >= 3
+    /// No paragraph starts indented, and paragraphs are separated by space instead (parskip style).
+    var noIndentDocument: Bool { indentEvidence == 0 && parskipGaps.count >= 2 }
+
+    /// The text block of the standard classes (article, report; one-sided), computed as their
+    /// size10/11/12.clo files do, in bp: left margin, text width, top of the text block, text height.
+    static func standardLayout(size: Int, paperWidth pwBP: Double, paperHeight phBP: Double, twoColumn: Bool) -> (left: Double, width: Double, top: Double, height: Double)? {
+        guard [10, 11, 12].contains(size) else { return nil }
+        let k = 72.27 / 72
+        let pw = pwBP * k, ph = phBP * k, inch = 72.27
+        let base: Double = size == 10 ? 345 : size == 11 ? 360 : 390
+        let skip: Double = size == 10 ? 12 : size == 11 ? 13.6 : 14.5
+        let topskip = Double(size)
+        var tw = twoColumn ? min(2 * base, pw - 2 * inch) : min(base, pw - 2 * inch)
+        tw = tw.rounded(.towardZero)
+        let n = ((ph - 3.5 * inch) / skip).rounded(.towardZero)
+        let th = n * skip + topskip
+        let odd = ((pw - tw) / 2 - inch).rounded(.towardZero)
+        var tm = ph - 2 * inch - 12 - 25 - th - 30
+        tm = (tm / 2).rounded(.towardZero)
+        return ((inch + odd) / k, tw / k, (inch + tm + 12 + 25) / k, th / k)
     }
 
-    private func geometryLine(paper: String?, pw: Double, ph: Double) -> String {
+    private func geometryLine(paper: String?, pw: Double, ph: Double, cls: String, opts: [String]) -> String? {
         let mtr = layout.metrics
+        // The class's own layout needs no geometry.
+        if ["article", "report"].contains(cls), paper != nil,
+           let std = Reconstructor.standardLayout(size: mtr.classSize, paperWidth: pw, paperHeight: ph, twoColumn: mtr.twoColumn) {
+            let topskip = Double(mtr.classSize) * 72 / 72.27
+            let measuredTop = ph - (mtr.top + topskip)
+            // Pages that all open with a chapter heading don't show where the text block starts.
+            let topKnown = layout.pages.contains { p in p.lines.first.map { $0.size < 1.5 * mtr.size } ?? false }
+            let footers = layout.pages.compactMap { $0.footer.first?.baseline }
+            let stdFooter = ph - std.top - std.height - 30 * 72 / 72.27
+            let footerOK = footers.isEmpty || abs(median(footers) - stdFooter) < 1.5
+            if abs(mtr.left - std.left) < 0.7 && abs((mtr.right - mtr.left) - std.width) < 1.2 && (!topKnown || abs(measuredTop - std.top) < 1.2) && footerOK {
+                return nil
+            }
+        }
         let pages = layout.pages
         let topskip = Double(mtr.classSize <= 10 ? 10 : mtr.classSize) * 72 / 72.27   // in bp
         // y of the top of the text block, from the first baselines of the pages.

@@ -97,12 +97,7 @@ enum TeXEncodings {
     /// Fixes one glyph's text. Returns the new text and whether it is a piece of a bigger delimiter.
     static func decode(_ text: String, style s: FontStyle) -> (String, Bool) {
         if let sc = text.unicodeScalars.first, text.unicodeScalars.count == 1, let c = pieces[sc.value] { return (String(c), true) }
-        // With a ToUnicode map (xdvipdfmx, LuaTeX) the text is right, apart from TeX's \phi and \varphi,
-        // whose Adobe names give each other's code point.
-        if s.trustUnicode, s.math == .italic, s.name.uppercased().hasPrefix("CMMI") || s.name.uppercased().hasPrefix("LMMATHITALIC") {
-            if text == "φ" { return ("ϕ", false) }
-            if text == "ϕ" { return ("φ", false) }
-        }
+
         guard isClassic(s), let scalar = text.unicodeScalars.first, text.unicodeScalars.count == 1 else { return (text, false) }
         let v = scalar.value
         switch s.math {

@@ -124,6 +124,11 @@ extension Reconstructor {
     // MARK: Paragraphs
 
     private func paragraphLatex(_ parts: [ParagraphPart], indent: Bool, align: Align, afterHeading: Bool, page: Int) -> String {
+        if align == .quote {
+            var lines: [TextLine] = []
+            for p in parts { if case .text(let ls) = p { lines += ls } }
+            return "\\begin{quote}\n" + wrap(linkReferences(inline.render(lines, rules: rulesFor(lines)))) + "\n\\end{quote}"
+        }
         if align == .center {
             var lines: [TextLine] = []
             for p in parts { if case .text(let ls) = p { lines += ls } }
@@ -153,6 +158,8 @@ extension Reconstructor {
                 out.append(displayLatex(d))
             case .list(let l):
                 out.append(listLatex(l, depth: 0))
+            case .code(let c):
+                out.append(codeLatex(c))
             case .float(let e):
                 switch e.kind {
                 case .figure(let f): out.append(figureLatex(f, element: e))

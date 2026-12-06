@@ -56,11 +56,33 @@ enum Normalize {
 }
 
 enum PDFComparison {
+    /// Words in reading order. A run of formula words counts as one word: math spacing stretches and
+    /// shrinks with the line, which moves where a formula splits into "words".
     static func words(_ layout: DocumentLayout) -> [WordInfo] {
+        let raw = rawWords(layout)
+        var out: [WordInfo] = []
+        func isOp(_ t: String) -> Bool { t.count <= 2 && t.allSatisfy { "=+-<>≤≥≈×·/*:|∈→".contains($0) } }
+        for w in raw {
+            if var last = out.last, last.page == w.page, abs(last.y - w.y) < 0.5,
+               (last.math && (w.math || isOp(w.text))) || (isOp(last.text) && w.math) || (isOp(last.text) && out.count >= 2 && out[out.count - 2].math && isOp(last.text)) && w.math {
+                last.text += w.text
+                last.math = true
+                out[out.count - 1] = last
+                continue
+            }
+            out.append(w)
+        }
+        return out
+    }
+
+    static func rawWords(_ layout: DocumentLayout) -> [WordInfo] {
         var out: [WordInfo] = []
         for p in layout.pages {
             var lines = p.lines
-            for r in p.regions { lines += r.lines }
+            // Labels of drawings in reading order (top to bottom, then left to right).
+            for r in p.regions.sorted(by: { $0.box.maxY > $1.box.maxY }) {
+                lines += r.lines.sorted { abs($0.baseline - $1.baseline) > 1 ? $0.baseline > $1.baseline : $0.left < $1.left }
+            }
             var pending: WordInfo?
             for (li, l) in lines.enumerated() {
                 let ws = l.words
@@ -316,6 +338,7 @@ enum PDFComparison {
                     case .display(let d): s.counts["displays", default: 0] += 1; s.counts["displayRows", default: 0] += d.rows.count
                     case .list(let l): s.counts["lists", default: 0] += 1; s.counts["listItems", default: 0] += countItems(l)
                     case .float: s.counts["floats", default: 0] += 1
+                    case .code: s.counts["code", default: 0] += 1
                     case .text: break
                     }
                 }
@@ -349,8 +372,9 @@ enum PDFComparison {
         let texWords = Set(body.lowercased().split { !$0.isLetter }.map(String.init))
         var distinct = Set<String>()
         for w in originalWords where !w.math {
-            let t = w.text.lowercased().filter { $0.isLetter }
-            if t.count >= 3 && !generated.contains(t) { distinct.insert(t) }
+            for part in w.text.lowercased().split(whereSeparator: { !$0.isLetter }) where part.count >= 3 && !generated.contains(String(part)) {
+                distinct.insert(String(part))
+            }
         }
         let total = distinct.count
         let found = distinct.filter { texWords.contains($0) }.count

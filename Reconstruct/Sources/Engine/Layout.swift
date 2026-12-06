@@ -270,10 +270,13 @@ final class DocumentLayout {
         regions.removeAll { r in
             guard r.isImageOnly, r.images.count == 1 else { return false }
             let img = r.images[0]
-            guard let li = lines.firstIndex(where: { l in
-                img.rect.height < 2.4 * l.size && img.rect.minY < l.baseline + 0.8 * l.size && img.rect.maxY > l.baseline - 0.3 * l.size
+            // The line it sits on: an image in text stands on the baseline.
+            let fits = lines.indices.filter { i in
+                let l = lines[i]
+                return img.rect.height < 2.4 * l.size && img.rect.minY < l.baseline + 0.8 * l.size && img.rect.maxY > l.baseline - 0.3 * l.size
                     && img.rect.minX < l.right + 2 * l.size && img.rect.maxX > l.left - 2 * l.size
-            }) else { return false }
+            }
+            guard let li = fits.min(by: { abs(lines[$0].baseline - img.rect.minY) < abs(lines[$1].baseline - img.rect.minY) }) else { return false }
             let l = lines[li]
             let order = 1_000_000 + inlineImages.count
             inlineImages[order] = img
@@ -283,6 +286,21 @@ final class DocumentLayout {
             return true
         }
         if !regions.isEmpty {
+            // A line that runs through several drawings (labels on one baseline in side-by-side
+            // panels) is split at the drawings' edges.
+            var split: [TextLine] = []
+            for l in lines {
+                let owner = l.glyphs.map { g -> Int? in regions.firstIndex { $0.box.expanded(2).contains(Point(g.box.midX, g.box.midY)) } }
+                let distinct = Set(owner.compactMap { $0 })
+                if distinct.count >= 2 || (distinct.count == 1 && owner.contains { $0 == nil } && owner.filter { $0 != nil }.count >= 2 && l.words.count > 1) {
+                    var start = 0
+                    for k in 1...l.glyphs.count where k == l.glyphs.count || owner[k] != owner[start] {
+                        split.append(TextLine(glyphs: Array(l.glyphs[start..<k]), page: l.page, column: l.column, baseline: l.baseline, size: l.size))
+                        start = k
+                    }
+                } else { split.append(l) }
+            }
+            lines = split
             var changed = true
             var rounds = 0
             while changed && rounds < 4 {
@@ -427,9 +445,8 @@ final class DocumentLayout {
                 let few = c.glyphs.count <= 3
                 guard smaller || few else { continue }
                 if !smaller && m.glyphs.count < c.glyphs.count { continue }
-                // Horizontally inside or next to the main line.
-                let reach = Box(minX: m.box.minX - 1.2 * m.size, minY: -1e9, maxX: m.box.maxX + 1.2 * m.size, maxY: 1e9)
-                guard reach.contains(Point(c.box.minX, 0)) && reach.contains(Point(c.box.maxX, 0)) else { continue }
+                // Horizontally overlapping or next to the main line (a big operator can start the line).
+                guard c.box.maxX >= m.box.minX - 1.2 * m.size && c.box.minX <= m.box.maxX + 1.2 * m.size else { continue }
                 // A real line of small text (footnotes) is far below; captions are not scripts either.
                 if c.glyphs.count > 12 && !smaller { continue }
                 // Most of the script's ink must lie in the main line's band (from below the baseline to
@@ -442,6 +459,12 @@ final class DocumentLayout {
                 if best == nil || score < best!.1 { best = (j, score) }
             }
             if let b = best { attachedTo[i] = b.0 }
+        }
+        if ProcessInfo.processInfo.environment["PDF2TEX_LINES"] != nil {
+            for (i, c) in parts.enumerated() where c.glyphs.count < 8 {
+                let t = c.glyphs.map { $0.text }.joined()
+                FileHandle.standardError.write("cluster '\(t)' y=\(c.y.fmt()) size=\(c.size.fmt()) box=\(c.box.minY.fmt())..\(c.box.maxY.fmt()) → \(attachedTo[i].map { String(parts[$0].glyphs.map { $0.text }.joined().prefix(20)) + " y=" + parts[$0].y.fmt() } ?? "none")\n".data(using: .utf8)!)
+            }
         }
         // Resolve chains (a script attached to a script).
         func root(_ i: Int) -> Int { var i = i; var n = 0; while let a = attachedTo[i], n < 10 { i = a; n += 1 }; return i }
@@ -600,17 +623,28 @@ final class DocumentLayout {
         m.twoColumn = pages.contains { $0.twoColumn } && pages.filter { $0.twoColumn }.count * 2 >= max(1, pages.filter { $0.lines.count > 10 }.count)
         let columns = m.twoColumn ? [1, 2] : [0]
         for col in columns {
-            // Paragraph lines are the widest ones; table rows and centred lines would mislead.
             let all = body.filter { m.twoColumn ? $0.column == col : true }
-            let widest = all.map { $0.width }.max() ?? 0
-            let ls = all.filter { $0.width >= 0.7 * widest }
-            let lefts = ls.map { $0.left }
-            let leftMode = mode(lefts, step: 0.5) ?? 72
-            // The left edge is the smallest common start (indented first lines start further right).
-            let candidates = lefts.filter { $0 >= leftMode - 40 && $0 <= leftMode + 0.6 }
-            let left = mode(candidates.filter { $0 <= (candidates.min() ?? leftMode) + 1 }, step: 0.25) ?? leftMode
-            let rights = ls.map { $0.right }
-            let maxRight = percentile(rights, 0.95)
+            guard !all.isEmpty else { m.columnLefts.append(72); m.columnRights.append(540); m.columnWidths.append(468); continue }
+            // The left margin: the leftmost place where several lines start (indented lists and
+            // quotations start further right; a stray label further left is rare and alone).
+            // Headings start at the margin too, so every line counts here.
+            // Prose only: code (and listing line numbers, which hang outside the block) can start anywhere.
+            func prose(_ l: TextLine) -> Bool {
+                let letters = l.glyphs.filter { $0.text.first?.isLetter == true }
+                return letters.count >= 2 && letters.filter { style($0).mono }.count * 2 < letters.count
+            }
+            let lefts = (allLines.filter { $0.glyphs.count >= 2 && prose($0) && (m.twoColumn ? $0.column == col : true) }.map { $0.left }
+                         + all.filter(prose).map { $0.left }).sorted()
+            guard !lefts.isEmpty else { m.columnLefts.append(72); m.columnRights.append(540); m.columnWidths.append(468); continue }
+            var left = lefts[0]
+            for x in lefts {
+                let n = lefts.filter { abs($0 - x) < 0.8 }.count
+                if n >= 2 || lefts.count < 3 { left = mode(lefts.filter { abs($0 - x) < 0.8 }, step: 0.1) ?? x; break }
+            }
+            // The right margin: where lines that start at the margin and run full width end.
+            let atMargin = all.filter { abs($0.left - left) < 1 || ($0.left - left > 0.8 * s && $0.left - left < 2.5 * s) }
+            let rights = atMargin.map { $0.right }
+            let maxRight = rights.isEmpty ? left + 300 : percentile(rights, 0.95)
             let full = rights.filter { $0 > maxRight - 1.5 }
             // Justified lines end at the margin; the reported advances can fall a little short of it.
             let right = full.isEmpty ? maxRight : percentile(full, 0.8)
@@ -620,6 +654,17 @@ final class DocumentLayout {
         }
         m.left = m.columnLefts.first ?? 72
         m.right = m.columnRights.last ?? 540
+        // Few lines reach the right margin (short paragraphs, lists): the page numbers, centred under
+        // the text block, give its middle.
+        if !m.twoColumn {
+            let full = body.filter { $0.right > m.right - 1.5 && abs($0.left - m.left) < 1 && $0.width > 0.8 * (m.right - m.left) }.count
+            let centres = pages.flatMap { $0.footer }.filter { $0.text.range(of: #"^[0-9ivxlc]+$"#, options: .regularExpression) != nil }
+                .map { ($0.left + $0.right) / 2 }
+            if full < 4, !centres.isEmpty {
+                let c = median(centres)
+                if c > m.left { m.right = 2 * c - m.left; m.columnRights = [m.right]; m.columnWidths = [m.right - m.left] }
+            }
+        }
         if m.twoColumn, m.columnRights.count == 2 { m.columnSep = m.columnLefts[1] - m.columnRights[0] }
 
         // Paragraph indent: first lines that start a bit right of the column edge.

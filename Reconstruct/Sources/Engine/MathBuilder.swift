@@ -69,10 +69,30 @@ final class MathBuilder {
         return dominant(items)
     }
 
+    /// Arrows TeX builds from two overlapping glyphs (\mapsto is ↦ and →, \Longleftrightarrow is ⇐ and ⇒).
+    static let joined: [String: String] = ["↦→": "↦", "⇐⇒": "⟺", "←→": "⟷", "−→": "⟶", "←−": "⟵", "=⇒": "⟹", "⇐=": "⟸",
+                                           "↦−": "↦", "̸=": "≠", "̸∈": "∉", "̸≡": "≢", "̸⊂": "⊄", "̸⊆": "⊈", "̸<": "≮", "̸>": "≯"]
+
+    private func joinArrows(_ items: [MItem]) -> [MItem] {
+        let sorted = items.sorted { $0.x < $1.x }
+        var out: [MItem] = []
+        for it in sorted {
+            if let last = out.last, !last.composite, !it.composite, abs(last.y - it.y) < 0.5,
+               it.x < last.right - 0.3, let combo = MathBuilder.joined[last.text + it.text] ?? MathBuilder.joined[it.text + last.text] {
+                last.text = combo
+                last.right = max(last.right, it.right)
+                last.box = last.box.union(it.box)
+                continue
+            }
+            out.append(it)
+        }
+        return out
+    }
+
     func build(_ input: [MItem], _ rulesIn: [Box], depth: Int, display: Bool) -> String {
         guard !input.isEmpty else { return "" }
         if depth > 14 { failures += 1; return input.sorted { $0.x < $1.x }.map { simpleLatex($0) }.joined(separator: " ") }
-        var items = mergePieces(input)
+        var items = joinArrows(mergePieces(input))
         var rules = rulesIn.filter { r in r.width >= 1.5 }
         let (S, _) = dominant(items)
 
@@ -533,7 +553,7 @@ final class MathBuilder {
                 prevRight = textRunEnd
             }
         }
-        for p in pieces {
+        for (pi, p) in pieces.enumerated() {
             guard let base = p.base else {
                 flushText()
                 // Scripts without a base: on an empty group.
@@ -590,6 +610,17 @@ final class MathBuilder {
                let bs = out.lastIndex(of: "\\"), out[bs...].allSatisfy({ $0 == "\\" || $0.isLetter }) {
                 out += " "
             }
+            // ":" set tight on its left and wide on its right is \colon (f\colon A \to B).
+            if !base.composite, base.char == ":", let pr = prevRight, base.x - pr < 0.1 * S,
+               pi + 1 < pieces.count, let nb = pieces[pi + 1].base, nb.x - base.right > 0.25 * S {
+                tok = "\\colon"; cls = .punct
+            }
+            // A relation with thick space on both sides was \iff (\;\Longleftrightarrow\;).
+            if tok == "\\Longleftrightarrow", out.hasSuffix("\\ ") || out.hasSuffix("\\; ") || out.hasSuffix("\\;") {
+                while out.hasSuffix(" ") { out.removeLast() }
+                if out.hasSuffix("\\;") || out.hasSuffix("\\ ") { out.removeLast(2) }
+                tok = "\\iff"
+            }
             out += tok
             out += scriptLatex(p, depth: depth)
             prevClass = rightClass ?? cls
@@ -602,7 +633,13 @@ final class MathBuilder {
         // Big vertical bars alternate between opening and closing.
         var opened = false
         while let r = out.range(of: "\u{1}BAR") {
-            out.replaceSubrange(r, with: opened ? "\\right" : "\\left")
+            // A sized bar: "\u{1}BARBig\u{2}|" → \Bigl| or \Bigr|.
+            if let end = out[r.upperBound...].firstIndex(of: "\u{2}") {
+                let size = String(out[r.upperBound..<end])
+                out.replaceSubrange(r.lowerBound...end, with: "\\" + size + (opened ? "r" : "l"))
+            } else {
+                out.replaceSubrange(r, with: opened ? "\\right" : "\\left")
+            }
             opened.toggle()
         }
         return out
@@ -652,8 +689,11 @@ final class MathBuilder {
     private func explicitSpace(_ gap: Double, prev: AtomClass?, next: AtomClass, S: Double, display: Bool, depth: Int) -> String {
         guard let p = prev else { return "" }
         let script = depth > 0 && !display
+        // TeX's spaces between atoms, at their most stretched: a justified line stretches
+        // \medmuskip (4mu plus 2mu) and \thickmuskip (5mu plus 5mu), so a wide gap there is not an
+        // explicit space.
         func auto(_ a: AtomClass, _ b: AtomClass) -> Double {
-            let thin = S / 6, med = S * 4 / 18, thick = S * 5 / 18
+            let thin = S / 6, med = S * 7 / 18, thick = S * 10 / 18
             switch (a, b) {
             case (.ord, .op), (.op, .ord), (.op, .op), (.close, .op), (.inner, .op): return thin
             case (.ord, .inner), (.inner, .ord), (.inner, .inner), (.inner, .open), (.inner, .punct), (.punct, _),
@@ -666,7 +706,8 @@ final class MathBuilder {
         }
         let extra = gap - auto(p, next)
         let em = S
-        if extra < 0.11 * em { return "" }
+        // Between ordinary atoms TeX adds nothing, so the measured gap is the explicit space.
+        if extra < (auto(p, next) == 0 ? 0.11 : 0.18) * em { return "" }
         if extra < 0.2 * em { return "\\," }
         if extra < 0.3 * em { return "\\;" }
         if extra < 0.62 * em { return "\\ " }
@@ -718,13 +759,21 @@ final class MathBuilder {
         if let sym = Symbols.math[c] {
             if let pkg = sym.package { packages.insert(pkg) }
             var latex = sym.latex
-            // Big delimiters stretch with \left … \right in the linear pass below; here plain.
+            // Big delimiters: TeX's fixed sizes (\big, \Big, \bigg, \Bigg are 1.2, 1.8, 2.4 and 3 em
+            // tall) when the height matches one, \left … \right for taller ones.
             if it.big, Symbols.delimiters.contains(c) {
                 let opener = "([{⟨⌊⌈".contains(c)
                 let closer = ")]}⟩⌋⌉".contains(c)
-                if opener { return ("\\left" + (latex == "{" ? "\\{" : latex), .open) }
-                if closer { return ("\\right" + (latex == "}" ? "\\}" : latex), .close) }
-                if c == "|" || c == "‖" { return (c == "|" ? "\u{1}BAR|" : "\u{1}BAR\\|", .ord) }
+                let ratio = it.box.height / max(it.size, 1)
+                let fixed: String? = ratio < 1.5 ? "big" : ratio < 2.1 ? "Big" : ratio < 2.7 ? "bigg" : ratio < 3.3 ? "Bigg" : nil
+                let d = latex == "{" ? "\\{" : latex == "}" ? "\\}" : latex
+                if opener { return (fixed.map { "\\\($0)l" + d } ?? "\\left" + d, .open) }
+                if closer { return (fixed.map { "\\\($0)r" + d } ?? "\\right" + d, .close) }
+                if c == "|" || c == "‖" {
+                    let bar = c == "|" ? "|" : "\\|"
+                    if let f = fixed { return ("\u{1}BAR\(f)\u{2}" + bar, .ord) }
+                    return ("\u{1}BAR" + bar, .ord)
+                }
             }
             if st?.bold == true && sym.cls == .ord && latex.hasPrefix("\\") { packages.insert("amsmath"); latex = "\\boldsymbol{\(latex)}" }
             return (latex, sym.cls)

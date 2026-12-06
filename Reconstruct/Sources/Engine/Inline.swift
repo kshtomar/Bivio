@@ -75,6 +75,8 @@ final class InlineRenderer {
                 if let i = line.glyphs.firstIndex(where: { $0.order == g.order && $0.x == g.x }), i > 0 {
                     let prev = line.glyphs[i - 1]
                     let gap = g.x - prev.advance
+                    // A mark is attached to its word; after a space it is part of a formula.
+                    if gap > 0.15 * line.size { return .math }
                     if gap < 0.15 * line.size && (layout.isMathGlyph(prev) || (prev.y - line.baseline) > 0.12 * line.size && prev.size < 0.85 * line.size && kindIsMath(prev, line)) { return .math }
                     if gap < 0.15 * line.size && prev.text.first?.isNumber == true && c != "*" && !"†‡§¶∗".contains(c) && c.isNumber { return .math }
                 }
@@ -83,6 +85,11 @@ final class InlineRenderer {
             return .math
         }
         if g.text.count == 1, InlineRenderer.neutralChars.contains(c), !st.mono { return .neutral }
+        // An upright Greek letter on its own (TeX sets \Gamma … in the roman font) is math.
+        if InlineRenderer.isGreek(c), let w = line.words.first(where: { $0.glyphs.contains { $0.order == g.order && $0.x == g.x } }),
+           w.glyphs.filter({ $0.text.first.map(InlineRenderer.isGreek) ?? false }).count == 1 {
+            return .math
+        }
         // Math letters set in the text italic: a letter in a word with math or neutral glyphs
         // (f(x), an), or a lone letter next to math.
         if layout.mathItalicIsTextItalic, st.italic, c.isLetter, c.isASCII, let w = line.words.first(where: { $0.glyphs.contains { $0.order == g.order && $0.x == g.x } }) {
@@ -101,6 +108,11 @@ final class InlineRenderer {
     }
 
     private func kindIsMath(_ g: Glyph, _ line: TextLine) -> Bool { layout.isMathGlyph(g) }
+
+    static func isGreek(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value else { return false }
+        return (0x391...0x3A9).contains(v) || (0x3B1...0x3C9).contains(v) || [0x2206, 0x2126, 0x3D5, 0x3D1, 0x3F5, 0x3D6, 0x3F1].contains(v)
+    }
 
     /// The style a context already sets (a heading's size and weight, the abstract's size), so that
     /// only departures from it are written.
@@ -145,6 +157,12 @@ final class InlineRenderer {
                     }
                     tokens.append(.join)
                     tokens += lineTokens
+                    continue
+                }
+                // A formula broken at the end of a line is one formula.
+                if case .math(let a, let glued)? = tokens.last, case .math(let b, _)? = lineTokens.first {
+                    tokens[tokens.count - 1] = .math(a + " " + b, glued)
+                    tokens += lineTokens.dropFirst()
                     continue
                 }
                 tokens.append(.space)
@@ -193,13 +211,31 @@ final class InlineRenderer {
         var wordOf = [Int](repeating: 0, count: gs.count)
         for (wi, w) in words.enumerated() { for i in w.range { wordOf[i] = wi } }
 
-        // Upright function names next to math (sin x, log n) and letters glued to math glyphs.
+        // Upright function names (sin x, cos² θ, log₂ n, exp(x), lim with its subscript) and single
+        // letters inside a formula word (‖v‖ with a bold v).
         for (wi, w) in words.enumerated() {
-            let t = w.text
-            if Symbols.functionNames.contains(t) {
+            let base = w.range.filter { abs(gs[$0].y - line.baseline) < 0.12 * line.size && gs[$0].size > 0.85 * line.size }
+            var prefix = ""
+            var n = 0
+            for i in base { guard let c = gs[i].text.first, c.isLetter, c.isASCII, !layout.isMathGlyph(gs[i]) else { break }; prefix.append(c); n += 1 }
+            let name = Symbols.functionNames.contains(prefix) ? prefix : nil
+            if let nm = name {
+                let restOfWord = w.range.dropFirst(nm.count)
+                let attached = restOfWord.contains { kinds[$0] == .math || kinds[$0] == .neutral || kinds[$0] == .mark || abs(gs[$0].y - line.baseline) > 0.12 * line.size }
                 let nextMath = wi + 1 < words.count && words[wi + 1].range.contains { kinds[$0] == .math }
                 let prevMath = wi > 0 && words[wi - 1].range.contains { kinds[$0] == .math }
-                if nextMath || prevMath { for i in w.range { kinds[i] = .math } }
+                if attached || nextMath || prevMath || restOfWord.isEmpty && (nextMath || prevMath) {
+                    for i in w.range where kinds[i] != .neutral || attached { kinds[i] = .math }
+                }
+            }
+            if w.range.contains(where: { kinds[$0] == .math }) {
+                // A letter alone between formula glyphs of the same word is a formula letter.
+                for i in w.range where kinds[i] == .text {
+                    let left = i > w.range.lowerBound ? gs[i - 1].text.first : nil
+                    let right = i + 1 < w.range.upperBound ? gs[i + 1].text.first : nil
+                    let lone = !(left?.isLetter ?? false && kinds[i - 1] == .text) && !(right?.isLetter ?? false && kinds[i + 1] == .text)
+                    if lone && gs[i].text.first?.isLetter == true { kinds[i] = .math }
+                }
             }
         }
         // Grow math runs over neutral glyphs.
@@ -235,7 +271,8 @@ final class InlineRenderer {
                 let nextStartsWithOperator = nextWord.map { nw in InlineRenderer.operatorChars.contains(gs[nw.range.lowerBound].text.first!) || (inMath[nw.range.lowerBound] && Symbols.math[gs[nw.range.lowerBound].text.first!].map { $0.cls == .rel || $0.cls == .bin } == true) } ?? false
                 let prevMathOp = prevWord.map { pw in inMath[pw.range.upperBound - 1] && kinds[pw.range.upperBound - 1] == .math
                     && Symbols.math[gs[pw.range.upperBound - 1].text.first!].map { $0.cls == .rel || $0.cls == .bin || $0.cls == .punct } == true } ?? false
-                if (wordIsOperator && (prevIsMath || nextIsMath)) || prevEndsWithOperator || prevMathOp || (nextStartsWithOperator && nextIsMath) {
+                let joiner = w.range.count == 1 && [":", ";", "|"].contains(gs[w.range.lowerBound].text) && prevIsMath && nextIsMath
+                if (wordIsOperator && (prevIsMath || nextIsMath)) || prevEndsWithOperator || prevMathOp || (nextStartsWithOperator && nextIsMath) || joiner {
                     for k in w.range where kinds[k] == .neutral { inMath[k] = true }
                     changed = true
                 }
@@ -300,6 +337,7 @@ final class InlineRenderer {
             let link = linkAt(gs[k], page: line.page)
             var e = k
             while e + 1 < gs.count && !inMath[e + 1] && kinds[e + 1] != .mark && wordOf[e + 1] == wordOf[k]
+                    && gs[e + 1].text != DocumentLayout.inlineImageMark
                     && textStyle(gs[e + 1]) == st && linkAt(gs[e + 1], page: line.page)?.rect == link?.rect {
                 e += 1
             }

@@ -41,6 +41,8 @@ final class Reconstructor {
     var equationLabels = Set<String>()
     var equationCounterReset: (Int, Int)?
     var tikzLibraries = Set<String>()
+    var indentEvidence = 0
+    var parskipGaps: [Double] = []
 
     /// Equation numbers like (2.3): numbered within sections.
     lazy var numberWithinSection: Bool = {

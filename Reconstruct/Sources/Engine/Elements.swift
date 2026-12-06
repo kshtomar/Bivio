@@ -71,6 +71,7 @@ enum ParagraphPart {
     case text([TextLine])
     case display(DisplayBlock)
     case list(ListBlock)
+    case code(CodeBlock)
     case float(Element)
 }
 

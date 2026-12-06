@@ -25,7 +25,7 @@ enum Symbols {
                    ("↑", "\\uparrow"), ("↓", "\\downarrow"), ("⇑", "\\Uparrow"), ("⇓", "\\Downarrow"), ("↗", "\\nearrow"),
                    ("↘", "\\searrow"), ("↙", "\\swarrow"), ("↖", "\\nwarrow"), ("≪", "\\ll"), ("≫", "\\gg"), ("≺", "\\prec"),
                    ("≻", "\\succ"), ("⪯", "\\preceq"), ("⪰", "\\succeq"), ("⊢", "\\vdash"), ("⊣", "\\dashv"), ("⊨", "\\models"),
-                   ("⊥", "\\perp"), ("∥", "\\parallel"), ("∣", "\\mid"), ("≍", "\\asymp"), ("≐", "\\doteq"), ("⋈", "\\bowtie"),
+                   ("⊥", "\\perp"), ("∣", "\\mid"), ("≢", "\\not\\equiv"), ("⊄", "\\not\\subset"), ("⟷", "\\longleftrightarrow"), ("≍", "\\asymp"), ("≐", "\\doteq"), ("⋈", "\\bowtie"),
                    ("⊏", "\\sqsubset"), ("⊑", "\\sqsubseteq"), ("⊒", "\\sqsupseteq"), ("⌣", "\\smile"), ("⌢", "\\frown"),
                    ("↪", "\\hookrightarrow"), ("↩", "\\hookleftarrow"), ("⇀", "\\rightharpoonup"), ("↼", "\\leftharpoonup"),
                    ("⇌", "\\rightleftharpoons"), ("∶", ":"), ("≔", "\\coloneqq")])
@@ -53,13 +53,14 @@ enum Symbols {
         add(.open, [("(", "("), ("[", "["), ("{", "\\{"), ("⟨", "\\langle"), ("⌊", "\\lfloor"), ("⌈", "\\lceil"), ("〈", "\\langle")])
         add(.close, [(")", ")"), ("]", "]"), ("}", "\\}"), ("⟩", "\\rangle"), ("⌋", "\\rfloor"), ("⌉", "\\rceil"), ("〉", "\\rangle"),
                      ("!", "!"), ("?", "?")])
-        add(.punct, [(",", ","), (";", ";"), (".", "."), (":", ":")])
+        add(.punct, [(",", ","), (";", ";"), (".", ".")])
+        add(.rel, [(":", ":")])
         add(.ord, [("∞", "\\infty"), ("∂", "\\partial"), ("∇", "\\nabla"), ("∀", "\\forall"), ("∃", "\\exists"), ("∄", "\\nexists"),
                    ("¬", "\\neg"), ("∅", "\\emptyset"), ("ℓ", "\\ell"), ("ℏ", "\\hbar"), ("ℜ", "\\Re"), ("ℑ", "\\Im"),
                    ("ℵ", "\\aleph"), ("℘", "\\wp"), ("′", "'"), ("″", "''"), ("‴", "'''"), ("∠", "\\angle"), ("⊤", "\\top"),
                    ("△", "\\triangle"), ("♠", "\\spadesuit"), ("♡", "\\heartsuit"), ("♢", "\\diamondsuit"), ("♣", "\\clubsuit"),
                    ("♭", "\\flat"), ("♮", "\\natural"), ("♯", "\\sharp"), ("…", "\\ldots"), ("⋯", "\\cdots"), ("⋮", "\\vdots"),
-                   ("⋱", "\\ddots"), ("|", "|"), ("‖", "\\|"), ("/", "/"), ("\\", "\\backslash"), ("'", "'"), ("√", "\\surd"),
+                   ("⋱", "\\ddots"), ("|", "|"), ("‖", "\\|"), ("∥", "\\|"), ("∆", "\\Delta"), ("Ω", "\\Omega"), ("/", "/"), ("\\", "\\backslash"), ("'", "'"), ("√", "\\surd"),
                    ("ı", "\\imath"), ("ȷ", "\\jmath"), ("%", "\\%"), ("#", "\\#"), ("&", "\\&"), ("$", "\\$"), ("°", "^\\circ"),
                    ("∡", "\\measuredangle"), ("ð", "\\eth")])
         add(.ord, [("□", "\\square"), ("■", "\\blacksquare"), ("◊", "\\lozenge"), ("★", "\\bigstar"), ("∁", "\\complement"),
@@ -151,7 +152,7 @@ enum Symbols {
         "\u{A0}": "~", "ﬁ": "fi", "ﬂ": "fl", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st",
         "€": "\\texteuro{}", "£": "\\pounds{}", "§": "\\S{}", "¶": "\\P{}", "©": "\\copyright{}", "®": "\\textregistered{}",
         "™": "\\texttrademark{}", "†": "\\dag{}", "‡": "\\ddag{}", "•": "\\textbullet{}", "·": "\\textperiodcentered{}",
-        "°": "\\textdegree{}", "<": "\\textless{}", ">": "\\textgreater{}", "|": "\\textbar{}", "\"": "\\textquotedbl{}",
+        "°": "\\textdegree{}", "∗": "\\textasteriskcentered{}", "◦": "\\textopenbullet{}", "<": "\\textless{}", ">": "\\textgreater{}", "|": "\\textbar{}", "\"": "\\textquotedbl{}",
         "«": "\\guillemotleft{}", "»": "\\guillemotright{}", "‹": "\\guilsinglleft{}", "›": "\\guilsinglright{}",
         "¡": "!`", "¿": "?`", "−": "\\textminus{}", "×": "\\texttimes{}", "÷": "\\textdiv{}", "±": "\\textpm{}",
         "µ": "\\textmu{}", "¢": "\\textcent{}", "¥": "\\textyen{}", "‰": "\\textperthousand{}", "←": "\\textleftarrow{}",

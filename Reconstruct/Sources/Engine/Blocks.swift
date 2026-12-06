@@ -240,6 +240,22 @@ extension Reconstructor {
     private func detectFigures(_ page: PageLayout) -> [Element] {
         var regions = page.regions
         guard !regions.isEmpty else { return [] }
+        // Drawings side by side are one drawing (one tikzpicture keeps their places exactly);
+        // images side by side stay panels.
+        var merged = true
+        while merged {
+            merged = false
+            outer: for i in regions.indices where regions[i].images.isEmpty {
+                for j in regions.indices where j != i && regions[j].images.isEmpty {
+                    let a = regions[i].box, b = regions[j].box
+                    if a.yOverlap(b) > 0.4 && a.distance(to: b) < 0.45 * (m.right - m.left) {
+                        regions[i].paths += regions[j].paths; regions[i].lines += regions[j].lines
+                        regions[i].rotated += regions[j].rotated; regions[i].box = a.union(b)
+                        regions.remove(at: j); merged = true; break outer
+                    }
+                }
+            }
+        }
         // Side-by-side regions (panels) become one figure.
         var groups: [[GraphicsRegion]] = []
         regions.sort { $0.box.minX < $1.box.minX }
@@ -323,10 +339,11 @@ extension Reconstructor {
         let lines = page.lines.filter { !$0.used }
         let above = lines.contains { $0.box.minY > box.maxY + 2 && $0.box.xOverlap(box) > 0 }
         let belowLines = lines.contains { $0.box.maxY < box.minY - 2 && $0.box.xOverlap(box) > 0 }
+        // Where the float sits, with LaTeX's other places allowed after it as fallbacks.
         if !above && !belowLines { return "p" }
-        if !above { return "t" }
-        if !belowLines { return "b" }
-        return "h"
+        if !above { return "tbp" }
+        if !belowLines { return "hbp" }
+        return "htbp"
     }
 
     func slug(_ s: String) -> String {

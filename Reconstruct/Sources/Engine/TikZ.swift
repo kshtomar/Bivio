@@ -191,7 +191,8 @@ final class TikZBuilder {
             case .rect(let b, _): nodeBox = b; center = Point(b.midX, b.midY)
             default: break
             }
-            guard let nb = nodeBox, nb.width < 0.6 * max(region.box.width, 1) || region.paths.count < 3 else { continue }
+            // A shape that encloses other shapes is a frame around a drawing, not a node.
+            guard let nb = nodeBox, !items.enumerated().contains(where: { j, o in j != i && !o.isOpen && nb.contains(boxOf(o.shape), tolerance: -1) }) else { continue }
             let inside = labels.indices.filter { !labels[$0].used && nb.contains(labels[$0].box, tolerance: 1.5) && labels[$0].rotation == 0 }
             // A node holds its labels; an empty small shape connected by edges is a node too.
             if inside.isEmpty && !(nb.width < 40 && nb.height < 40 && connects(items, to: nb)) { continue }
@@ -513,6 +514,17 @@ extension Reconstructor {
     /// A name for a colour: xcolor's own when it matches, otherwise one defined in the preamble.
     func colorName(_ c: RGBA) -> String {
         if let n = ColorNames.name(for: c) { return n }
+        // A tint of a named colour, as xcolor writes it: blue!20 is 20% blue and 80% white.
+        for (name, base) in ColorNames.table where !["white", "black", "gray", "lightgray", "darkgray"].contains(name) {
+            for pct in stride(from: 5, through: 95, by: 5) {
+                let p = Double(pct) / 100
+                func mix(_ v: UInt8) -> Double { p * Double(v) + (1 - p) * 255 }
+                if abs(mix(base.r) - Double(c.r)) < 1.6 && abs(mix(base.g) - Double(c.g)) < 1.6 && abs(mix(base.b) - Double(c.b)) < 1.6 {
+                    packages.insert("xcolor")
+                    return "\(name)!\(pct)"
+                }
+            }
+        }
         if c.isGray {
             let pct = Int((Double(c.r) / 255 * 100).rounded())
             if abs(Double(pct) * 2.55 - Double(c.r)) < 1.5 { return "black!\(100 - pct)" }

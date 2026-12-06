@@ -49,7 +49,7 @@ final class TextLine {
                 let prev = glyphs[i - 1], g = glyphs[i]
                 let gap = g.x - prevEnd(i)
                 let em = max(size, 1)
-                let isBreak = gap > 0.17 * em || (g.spaceBefore && gap > 0.08 * em && prev.order + 1 == g.order)
+                let isBreak = gap > 0.17 * em || (g.spaceBefore && gap > 0.15 * em && prev.order + 1 == g.order)
                 if isBreak {
                     out.append(Word(line: self, range: start..<i))
                     start = i

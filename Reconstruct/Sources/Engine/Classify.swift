@@ -9,9 +9,10 @@ extension Reconstructor {
         let w0 = ws[0]
         let t = w0.text
         let gap = ws[1].left - w0.right
-        guard gap > 0.25 * l.size, gap < 3 * l.size else { return nil }
+        guard gap > 0.4 * l.size, gap < 3 * l.size else { return nil }
         let (left, _) = columnBounds(l)
-        guard ws[1].left - left > 0.9 * m.size else { return nil }
+        // Labels are indented; a line that starts at the margin with "Q." is text.
+        guard ws[1].left - left > 0.9 * m.size, w0.left > left + 0.5 * m.size else { return nil }
         if Reconstructor.bullets.contains(t) { return (t, ws[1].left, false) }
         if t.range(of: #"^(\(?([0-9]{1,3}|[a-z]|[ivxlc]{1,5}|[A-Z])[\.\)]|\(([0-9]{1,3}|[a-z]|[ivxlc]{1,5}|[A-Z])\))$"#, options: .regularExpression) != nil {
             // Not a numbered heading or an equation number.
@@ -177,6 +178,8 @@ extension Reconstructor {
 
                 // Lists.
                 if listLabel(l) != nil {
+                    // A blank line before a list adds \partopsep to the space above it.
+                    if !parts.isEmpty, gapAbove - m.baselineSkip > topsep + 1 { flush() }
                     let (list, n) = collectList(flow, at: i)
                     if parts.isEmpty { paraIndent = false; paraPage = l.page; paraTop = l.box.maxY }
                     if case .text? = parts.last, let pl = prevLine, !isFullWidth(pl) || gapAbove > 1.5 * m.baselineSkip {
@@ -191,11 +194,27 @@ extension Reconstructor {
 
                 // Code.
                 if isCodeLine(l) && (l.words.count > 0) && !isInsideParagraphLine(l) {
-                    flush()
                     let (code, n) = collectCode(flow, at: i)
-                    elements.append(Element(.code(code), page: l.page, top: l.box.maxY))
+                    // Right after text with no blank line in between (no \partopsep): part of the paragraph.
+                    if case .text? = parts.last, gapAbove > 0, gapAbove - m.baselineSkip < topsep + 1 {
+                        parts.append(.code(code)); prevLine = nil
+                    } else {
+                        flush()
+                        elements.append(Element(.code(code), page: l.page, top: l.box.maxY))
+                    }
                     i += n
                     if case .line(let last) = flow[i - 1] { prevBottom = (last.page, last.baseline, last.column) }
+                    continue
+                }
+
+                // A quotation: lines indented on both sides that share their left edge.
+                if let n = quoteBlock(flow, at: i), n > 0 {
+                    flush()
+                    var ls: [TextLine] = []
+                    for k in i..<(i + n) { if case .line(let q) = flow[k] { ls.append(q) } }
+                    elements.append(Element(.paragraph(parts: [.text(ls)], indent: false, align: .quote), page: l.page, top: l.box.maxY))
+                    i += n
+                    prevBottom = (ls.last!.page, ls.last!.baseline, ls.last!.column)
                     continue
                 }
 
@@ -220,6 +239,7 @@ extension Reconstructor {
                 if !newPara {
                     if indented { newPara = true }
                     else if gapAbove > 1.55 * m.baselineSkip, case .text? = parts.last { newPara = true }
+                    else if case .code? = parts.last, gapAbove - m.baselineSkip > topsep + 1 { newPara = true }
                     else if let pl = prevLine, case .text? = parts.last, !m.raggedRight, !isFullWidth(pl),
                             pl.page == l.page || true {
                         // The previous line ended short: its paragraph ended there.
@@ -227,6 +247,11 @@ extension Reconstructor {
                     }
                 }
                 if newPara {
+                    // Evidence for the paragraph style: indented first lines, or flush ones after a gap.
+                    if !parts.isEmpty || prevBottom != nil {
+                        if indented { indentEvidence += 1 }
+                        else if gapAbove > 1.3 * m.baselineSkip, gapAbove < 3 * m.baselineSkip, !parts.isEmpty { parskipGaps.append(gapAbove - m.baselineSkip) }
+                    }
                     flush()
                     paraIndent = indented
                     paraPage = l.page; paraTop = l.box.maxY
@@ -238,6 +263,30 @@ extension Reconstructor {
         }
         flush()
         _ = lines(from: 0)
+    }
+
+    /// \topsep of the standard classes (8, 9 and 10pt for 10, 11 and 12pt), in bp.
+    var topsep: Double { Double(m.classSize <= 10 ? 8 : m.classSize == 11 ? 9 : 10) * 72 / 72.27 }
+
+    /// How many lines from `start` form a quotation (quote environment): two or more lines with the
+    /// same left edge, indented on both sides, the right side flush except on the last line.
+    func quoteBlock(_ flow: [FlowItem], at start: Int) -> Int? {
+        guard case .line(let first) = flow[start] else { return nil }
+        let (left, right) = columnBounds(first)
+        let indent = first.left - left
+        guard indent > 1.2 * m.size, indent < 6 * m.size, right - first.right > 1.2 * m.size, mathFraction(first) < 0.3 else { return nil }
+        var n = 1
+        var j = start + 1
+        while j < flow.count, case .line(let l) = flow[j], l.page == first.page, abs(l.left - first.left) < 0.8 || (l.left - first.left > 0.8 * m.size && l.left - first.left < 2.2 * m.size) {
+            if l.right > right - 1.2 * m.size { break }   // back to full width
+            n += 1; j += 1
+        }
+        guard n >= 2 else { return nil }
+        // Not centred lines: those have different left edges.
+        var rights: [Double] = []
+        for k in start..<(start + n) { if case .line(let l) = flow[k] { rights.append(l.right) } }
+        let flushRight = rights.dropLast().allSatisfy { abs($0 - rights[0]) < 1.5 }
+        return flushRight ? n : nil
     }
 
     /// The page's content stops more than a quarter of the text block above its bottom.
