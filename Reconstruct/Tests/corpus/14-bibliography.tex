@@ -1,0 +1,13 @@
+% pdf2tex-test: engines=pdflatex
+\documentclass{article}
+\usepackage{corpusmeta}\RecordPackages{}
+\begin{document}
+\section{Citations}
+Knuth wrote the definitive book on \TeX{} \cite{knuth}. Lamport made it usable for documents
+\cite{lamport}, and later work refined the details \cite{mittelbach,knuth}.
+\begin{thebibliography}{9}
+\bibitem{knuth} D.~E. Knuth. \emph{The \TeX book}. Addison-Wesley, 1984.
+\bibitem{lamport} L.~Lamport. \emph{\LaTeX: A Document Preparation System}. Addison-Wesley, 1994.
+\bibitem{mittelbach} F.~Mittelbach and M.~Goossens. \emph{The \LaTeX\ Companion}. Addison-Wesley, 2004.
+\end{thebibliography}
+\end{document}
