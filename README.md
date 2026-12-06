@@ -144,3 +144,24 @@ Bivio knows the arguments of common LaTeX and amsmath commands, of commands defi
 ## License
 
 Bivio is released under the MIT License; see `LICENSE`. It bundles Tectonic, TeX Live files, SyncTeX and Detexify's symbol data, each under its own license; see `THIRD-PARTY-NOTICES.md`.
+
+### Reconstruct editable LaTeX from a PDF
+
+Choose **File → Import PDF as LaTeX Project…**, then select a PDF and a new project-folder name.
+Bivio creates `main.tex`, extracted image files, editable TikZ drawings and `import-report.json`.
+The project opens with the built-in XeLaTeX compiler. Review the source and compiled PDF: text,
+headings, lists, tables and math are inferred from the PDF, so complex layouts and formulas can
+need corrections. Scanned pages use built-in Apple Vision text recognition. OCR spelling, reading order, math and font sizes need review; outlined vector text may remain unrecoverable. No page snapshots
+are generated to stand in for editable text or drawings.
+
+Import runs offline in an isolated process, never overwrites an existing project, and leaves the
+input PDF in place. The accepted input limit is an unlocked PDF up to 128 MB and 2000 pages.
+If you edit or switch projects during reconstruction, the result stays on disk without replacing
+your current work. Packages are not downloaded during import; missing packages use the normal
+Install workflow. Package metadata is optional; the preferred Info key is `BivioPackages`.
+PDFium integrates with CoreGraphics/ImageIO and Bivio's existing PDFKit preview. See
+[reconstruction details](Reconstruct/README.md) for metadata conventions and limitations.
+
+Agents can use `import_pdf` with absolute `pdf_path` and new `project_path` paths. Its result
+includes `opened`, the new project path, reconstruction warnings and current state. Refresh the
+session ID after a successful project switch. `get_state.importing_pdf` reports progress.

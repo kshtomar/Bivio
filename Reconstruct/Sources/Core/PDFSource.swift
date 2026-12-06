@@ -1,4 +1,5 @@
 import CPDFium
+import CryptoKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -40,6 +41,7 @@ struct Glyph {
     var spaceBefore: Bool     // PDFium saw a word break before this glyph
     var order: Int            // content-stream order on the page
     var piece = false         // part of a taller delimiter built from pieces
+    var forceSpaceBefore = false  // explicit OCR word boundaries, even if boxes touch
 }
 
 enum SegmentKind { case move, line, curve, close }
@@ -97,6 +99,7 @@ struct SourcePage {
     var images: [PageImage] = []
     var links: [LinkArea] = []
     var shadings = 0
+    var referenceScans: [PageImage] = []
 }
 
 enum PDFSourceError: Error, CustomStringConvertible {
@@ -124,6 +127,15 @@ final class PDFSource {
     private(set) var fonts: [FontFace] = []
     private var fontIndex: [FontFace: Int] = [:]
     let pageCount: Int
+    private(set) var ocrPages = Set<Int>()
+    private lazy var ocrData: [PDFOCRPage] = {
+        guard let path = ProcessInfo.processInfo.environment["BIVIO_PDF_OCR_FILE"],
+              let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= PDFOCRPage.maxEncodedBytes,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let pages = try? JSONDecoder().decode([PDFOCRPage].self, from: data) else { return [] }
+        return pages
+    }()
 
     init(url: URL) throws {
         _ = PDFSource.libraryReady
@@ -161,7 +173,8 @@ final class PDFSource {
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
     }()
 
-    private static func text(of object: CGPDFObjectRef) -> String? {
+    private static func text(of object: CGPDFObjectRef, depth: Int = 0) -> String? {
+        guard depth < 8 else { return nil }
         switch CGPDFObjectGetType(object) {
         case .string:
             var s: CGPDFStringRef?
@@ -185,71 +198,14 @@ final class PDFSource {
             var arr: CGPDFArrayRef?
             guard CGPDFObjectGetValue(object, .array, &arr), let a = arr else { return nil }
             var parts: [String] = []
-            for i in 0..<CGPDFArrayGetCount(a) {
+            for i in 0..<min(256, CGPDFArrayGetCount(a)) {
                 var o: CGPDFObjectRef?
-                if CGPDFArrayGetObject(a, i, &o), let obj = o, let t = text(of: obj) { parts.append(t) }
+                if CGPDFArrayGetObject(a, i, &o), let obj = o, let t = text(of: obj, depth: depth + 1) { parts.append(t) }
             }
             return parts.joined(separator: ", ")
         default:
             return nil
         }
-    }
-
-    /// The soft masks (alpha channels) of a page's images, by pixel size: PDFium's image bitmaps leave
-    /// them out, so they are read with CoreGraphics and matched by size.
-    private var softMasks: [Int: [(w: Int, h: Int, alpha: Data)]] = [:]
-
-    private func masks(page index: Int) -> [(w: Int, h: Int, alpha: Data)] {
-        if let m = softMasks[index] { return m }
-        var out: [(Int, Int, Data)] = []
-        guard let cg = CGPDFDocument(url as CFURL), let page = cg.page(at: index + 1), let dict = page.dictionary else { softMasks[index] = []; return [] }
-        func scan(_ resources: CGPDFDictionaryRef, depth: Int) {
-            var xobjects: CGPDFDictionaryRef?
-            guard CGPDFDictionaryGetDictionary(resources, "XObject", &xobjects), let xs = xobjects else { return }
-            CGPDFDictionaryApplyBlock(xs, { _, object, _ in
-                var st: CGPDFStreamRef?
-                guard CGPDFObjectGetValue(object, .stream, &st), let s = st, let d = CGPDFStreamGetDictionary(s) else { return true }
-                var sub: UnsafePointer<CChar>?
-                CGPDFDictionaryGetName(d, "Subtype", &sub)
-                let subtype = sub.map { String(cString: $0) } ?? ""
-                if subtype == "Image" {
-                    var mask: CGPDFStreamRef?
-                    if CGPDFDictionaryGetStream(d, "SMask", &mask), let m = mask, let md = CGPDFStreamGetDictionary(m) {
-                        var w: CGPDFInteger = 0, h: CGPDFInteger = 0, bpc: CGPDFInteger = 8
-                        CGPDFDictionaryGetInteger(md, "Width", &w); CGPDFDictionaryGetInteger(md, "Height", &h)
-                        CGPDFDictionaryGetInteger(md, "BitsPerComponent", &bpc)
-                        var format = CGPDFDataFormat.raw
-                        if bpc == 8, let data = CGPDFStreamCopyData(m, &format) as Data?, format == .raw, data.count >= Int(w * h) {
-                            out.append((Int(w), Int(h), data))
-                        }
-                    }
-                } else if subtype == "Form", depth < 4 {
-                    var res: CGPDFDictionaryRef?
-                    if CGPDFDictionaryGetDictionary(d, "Resources", &res), let r = res { scan(r, depth: depth + 1) }
-                }
-                return true
-            }, nil)
-        }
-        var res: CGPDFDictionaryRef?
-        if CGPDFDictionaryGetDictionary(dict, "Resources", &res), let r = res { scan(r, depth: 0) }
-        softMasks[index] = out.map { (w: $0.0, h: $0.1, alpha: $0.2) }
-        return softMasks[index]!
-    }
-
-    /// The image's pixels with the alpha of a matching soft mask, if the page has one.
-    private func withAlpha(_ image: CGImage, page index: Int) -> CGImage? {
-        guard let m = masks(page: index).first(where: { $0.w == image.width && $0.h == image.height }) else { return nil }
-        let w = image.width, h = image.height
-        var rgba = [UInt8](repeating: 0, count: w * h * 4)
-        guard let ctx = CGContext(data: &rgba, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let alpha = [UInt8](m.alpha)
-        for i in 0..<(w * h) { rgba[i * 4 + 3] = alpha[i] }
-        guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
-        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
-                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
     /// Fonts (by name, without subset prefix) that carry a ToUnicode map: their text can be trusted
@@ -360,6 +316,35 @@ final class PDFSource {
             }
         }
         readLinks(page, shift: shift, into: &out)
+        if out.glyphs.isEmpty, let recognized = ocrData.first(where: { $0.index == index }) {
+            for line in recognized.lines {
+                guard line.text.count <= 8192, [line.x, line.y, line.width, line.height].allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }), line.height > 0, line.width > 0 else { continue }
+                let font = fontID(FontFace(name: line.bold == true ? "Helvetica-Bold" : "Helvetica", flags: 0, weight: line.bold == true ? 700 : 400, italicAngle: 0))
+                let estimated = line.fontSize ?? (line.height * out.height / 0.8)
+                let size = estimated.isFinite ? min(144, max(4, estimated)) : 12
+                let normalizedBaseline = line.baseline.flatMap { $0.isFinite && $0 >= 0 && $0 <= 1 ? $0 : nil } ?? (line.y + line.height * 0.18)
+                let baseline = normalizedBaseline * out.height
+                let words = line.words ?? [PDFOCRWord(text: line.text, x: line.x, width: line.width)]
+                for (wordIndex, word) in words.enumerated() {
+                    guard word.x.isFinite, word.width.isFinite, word.x >= 0, word.x <= 1, word.width > 0, word.width <= 1, !word.text.isEmpty, word.text.count <= 8192 else { continue }
+                    let chars = Array(word.text)
+                    var space = wordIndex > 0
+                    for (column, char) in chars.enumerated() {
+                        if char.isWhitespace { space = true; continue }
+                        let left = (word.x + word.width * Double(column) / Double(chars.count)) * out.width
+                        let right = (word.x + word.width * Double(column + 1) / Double(chars.count)) * out.width
+                        let box = Box(minX: left, minY: line.y * out.height, maxX: right, maxY: (line.y + line.height) * out.height)
+                        out.glyphs.append(Glyph(text: String(char), font: font, size: size, x: left, y: baseline, box: box, advance: right, color: .black, angle: 0, invisible: false, spaceBefore: space, order: out.glyphs.count, forceSpaceBefore: space))
+                        space = false
+                    }
+                }
+            }
+            if !out.glyphs.isEmpty {
+                ocrPages.insert(index)
+                out.referenceScans = out.images.filter { $0.rect.area >= out.width * out.height * 0.65 }
+                out.images.removeAll { $0.rect.area >= out.width * out.height * 0.65 }
+            }
+        }
         return out
     }
 
@@ -562,40 +547,24 @@ final class PDFSource {
         let rotated = abs(m.b) > 1e-6 || abs(m.c) > 1e-6
         var pw: UInt32 = 0, ph: UInt32 = 0
         FPDFImageObj_GetImagePixelSize(obj, &pw, &ph)
+        guard pw > 0, ph > 0, pw <= 16000, ph <= 16000, UInt64(pw) * UInt64(ph) <= 40_000_000 else { return nil }
         guard withPixels else {
             return PageImage(rect: rect, rotated: rotated, pixelWidth: Int(pw), pixelHeight: Int(ph),
                              data: Data(), fileExtension: "png", hash: "", order: order)
         }
-        // A JPEG is kept byte for byte.
-        var filters: [String] = []
-        let fc = FPDFImageObj_GetImageFilterCount(obj)
-        for k in 0..<max(0, fc) {
-            let len = FPDFImageObj_GetImageFilter(obj, k, nil, 0)
-            var buf = [CChar](repeating: 0, count: Int(len) + 1)
-            _ = FPDFImageObj_GetImageFilter(obj, k, &buf, len)
-            filters.append(String(cString: buf))
-        }
-        guard let bitmap = FPDFImageObj_GetBitmap(obj) else { return nil }
+        // Render this image object at its native pixel resolution so PDFium applies its own
+        // mask, decode array and colour space. Matching masks by dimensions confuses distinct
+        // images of the same size. Changing this in-memory matrix never changes the input file.
+        var originalMatrix = FS_MATRIX()
+        guard FPDFPageObj_GetMatrix(obj, &originalMatrix) != 0 else { return nil }
+        var nativeMatrix = FS_MATRIX(a: Float(pw), b: 0, c: 0, d: Float(ph), e: 0, f: 0)
+        guard FPDFPageObj_SetMatrix(obj, &nativeMatrix) != 0 else { return nil }
+        let rendered = FPDFImageObj_GetRenderedBitmap(doc, page, obj)
+        _ = FPDFPageObj_SetMatrix(obj, &originalMatrix)
+        guard let bitmap = rendered else { return nil }
         defer { FPDFBitmap_Destroy(bitmap) }
-        guard var pixels = PDFSource.cgImage(bitmap) else { return nil }
-        var hasMask = false
-        if let a = withAlpha(pixels, page: pageIndex) { pixels = a; hasMask = true }
+        guard let pixels = PDFSource.cgImage(bitmap) else { return nil }
         let hash = PDFSource.pixelHash(pixels)
-        if filters == ["DCTDecode"] && !hasMask {
-            let len = FPDFImageObj_GetImageDataRaw(obj, nil, 0)
-            if len > 0 {
-                var data = Data(count: Int(len))
-                data.withUnsafeMutableBytes { _ = FPDFImageObj_GetImageDataRaw(obj, $0.baseAddress, len) }
-                // Only a plain RGB or grey JPEG: CMYK and inverted ones would come out wrong.
-                if let src = CGImageSourceCreateWithData(data as CFData, nil),
-                   let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-                   let model = props[kCGImagePropertyColorModel] as? String,
-                   model == (kCGImagePropertyColorModelRGB as String) || model == (kCGImagePropertyColorModelGray as String) {
-                    return PageImage(rect: rect, rotated: rotated, pixelWidth: pixels.width, pixelHeight: pixels.height,
-                                     data: data, fileExtension: "jpg", hash: hash, order: order)
-                }
-            }
-        }
         guard let png = PDFSource.png(pixels) else { return nil }
         return PageImage(rect: rect, rotated: rotated, pixelWidth: pixels.width, pixelHeight: pixels.height,
                          data: png, fileExtension: "png", hash: hash, order: order)
@@ -676,7 +645,7 @@ final class PDFSource {
                            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         }
         guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
-        let info = hasAlpha ? CGImageAlphaInfo.last.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
+        let info = hasAlpha ? (format == Int32(FPDFBitmap_BGRA_Premul) ? CGImageAlphaInfo.premultipliedLast.rawValue : CGImageAlphaInfo.last.rawValue) : CGImageAlphaInfo.noneSkipLast.rawValue
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: info),
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)

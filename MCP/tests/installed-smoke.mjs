@@ -19,7 +19,7 @@ const client=new Client({name:'installed-bivio-plugin-verification',version:'1.0
 const resultFile=process.argv[2];
 try {
  await client.connect(transport);
- const tools=await client.listTools();assert.equal(tools.tools.length,34);
+ const tools=await client.listTools();assert.equal(tools.tools.length,35);
  const call=async(name,args={})=>{const reply=await client.callTool({name,arguments:args});assert.ok(!reply.isError,JSON.stringify(reply));return reply.structuredContent??JSON.parse(reply.content[0].text);};
  const state=await call('get_state');assert.equal(state.app,'Bivio');assert.ok(state.bridge.endsWith('/Agent/bivio.sock'));
  const settings=await call('get_settings',{session_id:state.session_id});assert.ok(settings.settings_sha256);

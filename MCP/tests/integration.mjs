@@ -27,11 +27,11 @@ const replace=async(file,before,after)=>{
 };
 try{
  await client.connect(transport);
- const listed=await client.listTools();assert.equal(listed.tools.length,34);
- for(const name of ['get_state','apply_edit','compile','export_pdf','rename_file','get_file_info','jump_to_pdf','jump_to_source'])assert.ok(listed.tools.some(t=>t.name===name));
+ const listed=await client.listTools();assert.equal(listed.tools.length,35);
+ for(const name of ['import_pdf','get_state','apply_edit','compile','export_pdf','rename_file','get_file_info','jump_to_pdf','jump_to_source'])assert.ok(listed.tools.some(t=>t.name===name));
  const resources=await client.listResources();assert.ok(resources.resources.some(r=>r.uri==='bivio://state'));
  await client.readResource({uri:'bivio://state'});
- record('official MCP SDK initialization, discovery of 34 tools and live-state resource');
+ record('official MCP SDK initialization, discovery of 35 tools and live-state resource');
  let state=await tool('get_state');assert.equal(state.project_path,project);session=state.session_id;
  await tool('set_options',{auto:false,offline:true});
  assert.equal(state.engine,'builtin');assert.ok(state.engines.includes('builtin'));
@@ -52,6 +52,14 @@ try{
  const compiled=await tool('compile');assert.equal(compiled.success,true,JSON.stringify(compiled));
  assert.ok((await tool('get_pdf_text')).text.includes('Pineapple updated'));
  const exported=await tool('export_pdf');assert.equal(exported.path,path.join(project,'main.pdf'));
+ await tool('import_pdf',{pdf_path:path.join(project,'main.pdf'),project_path:project},'ALREADY_EXISTS');
+ const imported=await tool('import_pdf',{pdf_path:path.join(project,'main.pdf'),project_path:path.join(root,'imported-pdf')});
+ assert.equal(imported.opened,true);session=imported.state.session_id;
+ assert.ok((await tool('read_file',{path:'main.tex'})).text.includes('Pineapple updated'));
+ assert.equal(imported.state.engine,'builtin');
+ const importBuild=await tool('compile');assert.equal(importBuild.success,true,JSON.stringify(importBuild));
+ const back=await tool('open_project',{path:project});session=back.session_id;await tool('compile');
+ record('PDF import through MCP creates editable source, selects built-in compiler, compiles and returns refreshed state');
  const files=await tool('list_files');assert.ok(files.files.some(f=>f.path==='main.pdf'));
  const info=await tool('get_file_info',{path:'main.pdf'});assert.equal(info.pages,2);assert.ok(info.bytes>0);
  await tool('read_file',{path:'main.pdf'},'NOT_TEXT');

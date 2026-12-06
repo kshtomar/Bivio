@@ -133,7 +133,7 @@ enum DocumentGenerator {
         if !font.isEmpty { s += "\\usepackage{\(font)}\n" }
         if !geometry.isEmpty { s += "\\usepackage\(geometry){geometry}\n" }
         let titled = r.chance(0.6)
-        if titled { s += "\\title{\(sentence(&r, styled: false).dropLast())}\n\\author{\(r.pick(["Sam Lee", "Alex Kim", "Robin Diaz"]))}\n\\date{}\n" }
+        if titled { s += "\\title{\(sentence(&r, styled: false).dropLast())}\n\\author{\(r.pick(["Example Author", "Sample Author", "Test Author"]))}\n\\date{}\n" }
         s += "\\begin{document}\n"
         if titled { s += "\\maketitle\n" }
         var assets: [String] = []

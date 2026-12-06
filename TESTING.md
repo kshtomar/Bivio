@@ -133,3 +133,75 @@ Window tests use isolated preferences, projects and Application Support director
 Temporary results are generated under `tests/artifacts/runs/`. Historical test output and old build directories were removed after verification; they are not repository contents. Test output can be regenerated. Keep personal documents outside `tests/artifacts/`.
 
 This suite verifies local editor and compiler behavior, not mathematical correctness of document content, MATLAB execution, public distribution, or exact SyncTeX mapping for every TeX macro.
+
+## PDF reconstruction validation
+
+Six registered suites cover the importer:
+
+- `pdf-import-ocr`: a generated text document is rasterized into a genuine scan without a text
+  layer. Import must recover >=95% ordered words against the pre-scan ground truth, preserve page
+  count/size, compile real editable source, retain the scan only as a reference asset, and show an
+  edit in the compiled PDF. Its font, layout and rendered similarity are reported separately.
+- `pdf-import-safety`: hostile metadata, a PDF produced without LaTeX, malformed input,
+  existing/symlink destinations, wall-clock timeout, cancellation, staging cleanup, and
+  same-size embedded images with different transparency masks. Rebuilt images are compared
+  after compilation using their complete decoded RGBA content.
+- `pdf-import-ui`: the menu entry, new-project activation, bundled compiler selection,
+  normal preview/build behavior, preservation of work edited during import, cancellation,
+  and a captured native app screenshot. It uses an isolated app profile.
+- `pdf-import-mutations`: eleven independently planted output defects—lost text, reversed
+  reading order, extra page, wrong paper size, wrong font size, shifted text, lost image,
+  changed image colours, lost vector paths, swapped summation limits, and a flattened fraction.
+  Each must trigger the corresponding comparison.
+  These are generated-source/PDF mutations, not claims of exhaustive implementation mutation testing.
+- `pdf-import`: generated combinations with development seeds 1–12 and held-out seeds
+  1001–1008. Both originals and reconstructed projects use `bundledCompiler()` and the
+  existing compile sandbox. TikZ must be available in the bundled cache for this suite.
+- `pdf-import-text`: six supplemental development combinations (seeds 31–36) exercise text,
+  lists, tables, equations and embedded images independently of the graph cases. These do not
+  replace the graph corpus or its held-out validation.
+
+`./scripts/test-changed.sh --only pdf-import-text,pdf-import-ocr,pdf-import-safety,pdf-import-ui,pdf-import-mutations,pdf-import`
+runs the reconstruction checks. `--all` also covers MCP and every existing app integration.
+`BIVIO_SWIFT_OPTIMIZATION=-Onone` is an optional development build setting; normal builds and
+final validation default to `-O`. `BIVIO_PDF_IMPORT_DEVELOPMENT=1` restricts the generated suite
+for tuning; it must be unset for final validation.
+
+The comparison reports page count and size, ordered text both through PDFium's layout model
+and independently through PDFKit, per-page text, matched-word positions and font sizes/styles,
+math glyphs and equation-region ink, full image content and placement, vector path/segment counts, and rendered-page
+similarity. Ink F1 uses a one-pixel tolerance at 60 dpi; the SSIM implementation samples 8-pixel
+windows with ink. Neither is an exact perceptual measure. Rendered PNGs are also inspected.
+The equation-region report includes absolute ink F1 and a score allowing a local translation
+of up to six PDF points (rounded up to pixels at 60 dpi), separating internal equation layout
+from paragraph spacing. Whole-page and word-position metrics retain absolute displacement.
+Structural/math metrics use the reconstruction classifier and are supporting evidence, not an
+independent proof that inferred LaTeX expresses the original mathematics.
+
+Detailed corpus and mutation measurements are retained in each suite's `results.json` under
+`tests/artifacts/runs/`. Do not substitute earlier standalone cross-engine corpus results for
+fresh app/bundled-compiler validation. A successful source build does not establish that the
+installed app or plugin was updated; installation remains a separately authorized step.
+
+### PDF import development measurements (not final corpus validation)
+
+Before the OCR extension, every runnable non-corpus suite passed: 35 suites, 615 checks, using
+normal optimized compilation. After OCR/baseline and heading changes, six affected suites passed
+96 checks (OCR, safety, UI, comparison mutations, queue diagnostics, MCP). These are source-build
+results; no installed app/plugin was changed.
+
+The generated scan example recovered 98.04% ordered words through independent PDFKit extraction
+and 100% layout words, with matching page count/size, 100% matched-word font-size agreement,
+0.9971 rendered ink F1 and 0.6570 SSIM. Median matched-word offsets were 0.7000 bp horizontally
+and 0.8613 bp vertically. This single clear scan does not establish OCR accuracy on arbitrary
+scans, scripts, handwriting or mathematical notation.
+
+The sparse two-image case preserved exact decoded RGBA content, image count and one-page media
+size, with image-placement IoU 0.9744, ink F1 0.9999 and SSIM 0.8520. All nine independent planted
+output defects were detected in that earlier run. The supplemental six-case development run
+then passed 97 checks: matching page counts/sizes and per-page layout words, ordered PDFKit
+words 0.9959–1.0000, matched-word font sizes 1.0000, decoded image similarity 1.0000,
+whole-page ink F1 0.9037–0.9996 and SSIM 0.6877–0.8257. This exposed and fixed split upright
+fraction denominators and list bullets incorrectly influencing paragraph indentation.
+Broader generated and held-out fidelity, the required final
+`--all` run, and the feature commit remain pending TikZ cache asset approval and validation.

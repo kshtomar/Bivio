@@ -26,7 +26,7 @@ The agent cannot silently overwrite a stale read, a changed project session, or 
 
 ## Tools
 
-The 34 tools cover:
+The 35 tools cover:
 
 - State and source: `get_state`, `list_files`, `read_file`, `open_file`, `apply_edit`, `save_file`, `create_file`.
 - Projects: `open_project`, `create_project`, `set_main_document`, `set_options`.
@@ -74,3 +74,5 @@ See [../BUILDING.md](../BUILDING.md) for updating the app, generated MCP bundles
 The app uses File → Export PDF and a View menu for Zoom In, Zoom Out, Fit PDF to Window, Build Log and Show Page Number. The old preview footer controls are removed. The optional page badge defaults to off and never changes PDF contents.
 
 `get_state` reports `pdf_zoom` (scale), `pdf_fit`, `build_log_visible` and the saved `show_page_number` preference. `set_options` accepts `pdf_zoom: "fit"` or a numeric scale in 0.25–4 and `build_log: true/false`. `set_settings` accepts `show_page_number` under the usual settings hash guard. The tool count remains 34.
+
+`import_pdf` takes absolute `pdf_path` and new `project_path` paths. It creates editable source and assets offline in a sandbox, returns fidelity warnings, and opens the result only if the current work has not changed. `get_state.importing_pdf` reports activity.

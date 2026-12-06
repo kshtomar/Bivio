@@ -10,6 +10,7 @@ struct MathSymbol {
 }
 
 enum Symbols {
+    static let listBullets: Set<String> = ["•", "–", "—", "-", "∗", "*", "·", "◦", "▪", "■", "►", "▶", "✓", "○", "●", "⋆", "∘", "⊳", "▸"]
     /// Unicode → math command and class. Letters and digits are handled separately.
     static let math: [Character: MathSymbol] = {
         var m: [Character: MathSymbol] = [:]

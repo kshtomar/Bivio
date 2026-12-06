@@ -22,7 +22,7 @@ OUT="${RECONSTRUCT_OUT:-$PWD/build/reconstruct}"
 mkdir -p "$OUT"
 export CLANG_MODULE_CACHE_PATH="$PWD/build/clang-cache-reconstruct"
 mkdir -p "$CLANG_MODULE_CACHE_PATH"
-FLAGS=(-swift-version 5 -O -target arm64-apple-macosx14.0 -I Reconstruct/PDFium -Xcc "-I$PDFIUM/include"
+FLAGS=(-swift-version 5 "${BIVIO_SWIFT_OPTIMIZATION:--O}" -target arm64-apple-macosx14.0 -I Reconstruct/PDFium -Xcc "-I$PDFIUM/include"
        -L "$PDFIUM/lib" -Xlinker -rpath -Xlinker @executable_path)
 SHARED=(Reconstruct/Sources/Core/*.swift Reconstruct/Sources/Engine/*.swift Reconstruct/Sources/Compare/*.swift)
 cp "$PDFIUM/lib/libpdfium.dylib" "$OUT/libpdfium.dylib"

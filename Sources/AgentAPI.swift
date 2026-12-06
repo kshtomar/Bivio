@@ -14,6 +14,7 @@ func agentDigest(_ text:String)->String {SHA256.hash(data:Data(text.utf8)).map{S
 extension AppController {
     func agentState()->[String:Any] {
         var value:[String:Any]=["app":"Bivio","api_version":1,"session_id":session.uuidString,"revision":revision,"dirty":dirty,"building":isBuilding,"auto":auto.state == .on,"selection":["start_utf16":editor.selectedRange().location,"length_utf16":editor.selectedRange().length],"bridge":agentBridge?.path ?? "","build_generation":agentBuildGeneration,"engine":engine.rawValue,"engines":TeXEngine.allCases.filter{$0 == .builtin || texLive?.has($0) == true}.map(\.rawValue)]
+        value["importing_pdf"] = pdfImporting
         value["project_path"]=project?.path ?? NSNull();value["main_file"]=main.map{relative($0)} ?? NSNull()
         value["open_file"]=current.map{relative($0)} ?? NSNull()
         value["editor_sha256"]=current == nil ? NSNull() : agentDigest(editor.string)
@@ -126,7 +127,7 @@ extension AppController {
     }
     func handleAgentCall(_ method:String,params args:[String:Any],expires:Double,done:@escaping AgentReply) {
         do {
-            if !["get_state","open_project","create_project"].contains(method) {try agentCheckSession(args)}
+            if !["get_state","open_project","create_project","import_pdf"].contains(method) {try agentCheckSession(args)}
             func string(_ key:String)throws->String {guard let value=args[key] as? String else{throw AgentError("INVALID_ARGUMENT","Missing string: \(key)")};return value}
             if try handleAgentFeature(method,args:args,expires:expires,done:done) {return}
             switch method {
@@ -146,6 +147,12 @@ extension AppController {
                     guard allowed else{done(.failure(AgentError("USER_DECLINED","The user didn't allow opening this folder. Ask them to open it in Bivio themselves.")));return}
                     trustProject(root);open()
                 }
+            case "import_pdf":
+                let input = try string("pdf_path"), destination = try string("project_path")
+                guard input.hasPrefix("/"), destination.hasPrefix("/") else { throw AgentError("INVALID_ARGUMENT", "Use absolute PDF and new project paths") }
+                let target = URL(fileURLWithPath: destination)
+                guard !agentForbiddenProjectRoot(target) else { throw AgentError("FOLDER_NOT_ALLOWED", "Choose a project folder outside system, Library and hidden folders") }
+                try beginPDFImport(input: URL(fileURLWithPath: input), destination: target, done: done)
             case "create_project":
                 let path=try string("path"),url=URL(fileURLWithPath:path)
                 guard path.hasPrefix("/"),!fm.fileExists(atPath:path) else{throw AgentError("ALREADY_EXISTS","Use a new absolute project folder path")}

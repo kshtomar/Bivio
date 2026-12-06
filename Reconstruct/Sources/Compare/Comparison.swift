@@ -1,4 +1,7 @@
 import Foundation
+import CoreGraphics
+import ImageIO
+import PDFKit
 
 /// Measures how close a rebuilt PDF is to the original: text, layout, fonts, math, images,
 /// graphics, rendered pixels, structure, and (given the .tex) how editable the source is.
@@ -158,8 +161,23 @@ enum PDFComparison {
         r.counts["pages"] = [srcA.pageCount, srcB.pageCount]
         r.metrics["pageCountMatch"] = srcA.pageCount == srcB.pageCount ? 1 : 0
         r.metrics["pageCountRatio"] = Double(min(srcA.pageCount, srcB.pageCount)) / Double(max(1, max(srcA.pageCount, srcB.pageCount)))
-        let sizesMatch = zip(la.pages, lb.pages).allSatisfy { abs($0.width - $1.width) < 1 && abs($0.height - $1.height) < 1 }
+        let sizesMatch = la.pages.count == lb.pages.count && zip(la.pages, lb.pages).allSatisfy { abs($0.width - $1.width) < 1 && abs($0.height - $1.height) < 1 }
         r.metrics["pageSizeMatch"] = sizesMatch ? 1 : 0
+
+        // An independent PDFKit view of all page text, including headers and footers. The
+        // reconstruction's own layout classifier is not an independent text oracle.
+        func nativeWords(_ url: URL) -> [[String]] {
+            guard let document = PDFDocument(url: url) else { return [] }
+            return (0..<document.pageCount).map { index in
+                Normalize.token(document.page(at: index)?.string ?? "").split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            }
+        }
+        let nativeA = nativeWords(original), nativeB = nativeWords(rebuilt)
+        r.metrics["rawWordSimilarity"] = similarity(nativeA.flatMap { $0 }, nativeB.flatMap { $0 })
+        let nativePageCount = max(nativeA.count, nativeB.count)
+        var nativeScores: [Double] = []
+        for i in 0..<nativePageCount { nativeScores.append(similarity(i < nativeA.count ? nativeA[i] : [], i < nativeB.count ? nativeB[i] : [])) }
+        r.metrics["rawPageWordSimilarity"] = nativeScores.isEmpty ? 1 : nativeScores.reduce(0, +) / Double(nativeScores.count)
 
         // Text.
         let wa = words(la), wb = words(lb)
@@ -236,13 +254,14 @@ enum PDFComparison {
         // Images: matched by pixels, then compared by placement.
         let ia = la.raw.flatMap { p in p.images.map { (p.index, $0) } }, ib = lb.raw.flatMap { p in p.images.map { (p.index, $0) } }
         r.counts["images"] = [ia.count, ib.count]
-        if !ia.isEmpty {
+        r.metrics["imageCountMatch"] = ia.count == ib.count ? 1 : 0
+        if !ia.isEmpty || !ib.isEmpty {
             var pixel = 0.0, place = 0.0
             var usedB = Set<Int>()
             for (pa, img) in ia {
                 var best: (Int, Double)?
                 for (k, (_, other)) in ib.enumerated() where !usedB.contains(k) {
-                    let s = hashSimilarity(img.hash, other.hash)
+                    let s = imageContentSimilarity(img.data, other.data)
                     if best == nil || s > best!.1 { best = (k, s) }
                 }
                 if let b = best {
@@ -252,16 +271,22 @@ enum PDFComparison {
                     if pa == pb { place += img.rect.iou(other.rect) }
                 }
             }
-            r.metrics["imagePixelSimilarity"] = pixel / Double(ia.count)
-            r.metrics["imagePlacementIoU"] = place / Double(ia.count)
+            r.metrics["imagePixelSimilarity"] = pixel / Double(max(ia.count, ib.count))
+            r.metrics["imagePlacementIoU"] = place / Double(max(ia.count, ib.count))
         }
         // Vector graphics.
         let da = la.pages.reduce(0) { $0 + $1.regions.reduce(0) { $0 + $1.paths.count } }
         let db = lb.pages.reduce(0) { $0 + $1.regions.reduce(0) { $0 + $1.paths.count } }
         r.counts["drawingPaths"] = [da, db]
+        let pathsA = la.raw.flatMap { $0.paths }, pathsB = lb.raw.flatMap { $0.paths }
+        r.counts["allVectorPaths"] = [pathsA.count, pathsB.count]
+        let segmentsA = pathsA.reduce(0) { $0 + $1.segments.count }, segmentsB = pathsB.reduce(0) { $0 + $1.segments.count }
+        r.counts["allVectorSegments"] = [segmentsA, segmentsB]
+        r.metrics["vectorPathCountRatio"] = pathsA.isEmpty && pathsB.isEmpty ? 1 : Double(min(pathsA.count, pathsB.count)) / Double(max(pathsA.count, pathsB.count))
+        r.metrics["vectorSegmentCountRatio"] = segmentsA == 0 && segmentsB == 0 ? 1 : Double(min(segmentsA, segmentsB)) / Double(max(segmentsA, segmentsB))
         r.counts["rules"] = [la.pages.reduce(0) { $0 + $1.rules.count }, lb.pages.reduce(0) { $0 + $1.rules.count }]
         // Region-by-region pixel similarity of the drawings, rendered.
-        var regionScores: [Double] = []
+        var regionScores: [Double] = [], mathScores: [Double] = [], alignedMathScores: [Double] = []
 
         // Rendered pages.
         var ssims: [Double] = [], inks: [Double] = [], diffs: [Double] = []
@@ -269,7 +294,11 @@ enum PDFComparison {
         for p in 0..<pages {
             guard p < srcA.pageCount, p < srcB.pageCount,
                   let ra = srcA.renderGray(p, dpi: dpi), let rb = srcB.renderGray(p, dpi: dpi) else {
-                ssims.append(0); inks.append(0); diffs.append(1); continue
+                ssims.append(0); inks.append(0); diffs.append(1)
+                if p < la.pages.count, la.pages[p].lines.contains(where: { $0.glyphs.contains(where: { la.isMathGlyph($0) }) }) {
+                    mathScores.append(0); alignedMathScores.append(0)
+                }
+                continue
             }
             let w = min(ra.width, rb.width), h = min(ra.height, rb.height)
             let s = Image.ssim(ra.pixels, ra.width, rb.pixels, rb.width, w, h)
@@ -277,6 +306,31 @@ enum PDFComparison {
             let d = Image.meanAbsDiff(ra.pixels, ra.width, rb.pixels, rb.width, w, h)
             ssims.append(s); inks.append(ink); diffs.append(d)
             r.pages.append(["page": Double(p + 1), "ssim": s, "inkF1": ink, "meanAbsDiff": d, "words": perPage[p]])
+            // Include nearby upright digits, fraction rules and limits: font-only math
+            // matching cannot distinguish a correct fraction from the same glyphs in a row.
+            for line in la.pages[p].lines {
+                let math = line.glyphs.filter { la.isMathGlyph($0) }
+                guard !math.isEmpty else { continue }
+                let box = math.reduce(Box.empty) { $0.union($1.box) }
+                let pad = max(line.size, 1), scale = dpi / 72
+                let x0 = max(0, Int((box.minX - pad) * scale))
+                let x1 = min(w, Int(ceil((box.maxX + pad) * scale)))
+                let y0 = max(0, Int((la.pages[p].height - box.maxY - pad) * scale))
+                let y1 = min(h, Int(ceil((la.pages[p].height - box.minY + pad) * scale)))
+                if x1 > x0, y1 > y0 {
+                    let crop = (x0, y0, x1, y1)
+                    let absolute = Image.inkF1(ra.pixels, ra.width, rb.pixels, rb.width, w, h, crop: crop)
+                    mathScores.append(absolute)
+                    // Local translation up to six PDF points isolates equation shape from
+                    // paragraph spacing. Absolute score and page/word positions stay visible.
+                    var aligned = absolute
+                    let radius = Int(ceil(6 * scale))
+                    for dy in -radius...radius { for dx in -radius...radius {
+                        aligned = max(aligned, Image.inkF1(ra.pixels, ra.width, rb.pixels, rb.width, w, h, crop: crop, offsetB: (dx, dy)))
+                    } }
+                    alignedMathScores.append(aligned)
+                }
+            }
             for reg in la.pages[p].regions where reg.box.width > 20 && reg.box.height > 20 {
                 let scale = dpi / 72
                 let x0 = Int(reg.box.minX * scale), x1 = Int(reg.box.maxX * scale)
@@ -293,6 +347,8 @@ enum PDFComparison {
         r.metrics["visualSSIM"] = ssims.isEmpty ? 0 : ssims.reduce(0, +) / Double(ssims.count)
         r.metrics["visualInkF1"] = inks.isEmpty ? 0 : inks.reduce(0, +) / Double(inks.count)
         r.metrics["visualMeanAbsDiff"] = diffs.isEmpty ? 1 : diffs.reduce(0, +) / Double(diffs.count)
+        r.metrics["mathInkF1"] = mathScores.isEmpty ? (ma.isEmpty ? 1 : 0) : mathScores.reduce(0, +) / Double(mathScores.count)
+        r.metrics["mathAlignedInkF1"] = alignedMathScores.isEmpty ? (ma.isEmpty ? 1 : 0) : alignedMathScores.reduce(0, +) / Double(alignedMathScores.count)
         if !regionScores.isEmpty { r.metrics["figureInkF1"] = regionScores.reduce(0, +) / Double(regionScores.count) }
 
         // Structure, read the same way from both.
@@ -310,6 +366,27 @@ enum PDFComparison {
             + 0.1 * (m["positionWithin2pt"] ?? 0) + 0.15 * (m["visualInkF1"] ?? 0) + 0.1 * (m["visualSSIM"] ?? 0)
             + 0.05 * (m["mathSimilarity"] ?? 0) + 0.05 * (m["headingSimilarity"] ?? 0)
         return r
+    }
+
+    /// Compare every decoded RGBA component, including alpha. Thumbnail hashes are not content
+    /// verification: different colours or masks can share the same coarse grey thumbnail.
+    static func imageContentSimilarity(_ a: Data, _ b: Data) -> Double {
+        func pixels(_ data: Data) -> (Int, Int, [UInt8])? {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  image.width <= 16000, image.height <= 16000, image.width * image.height <= 40_000_000 else { return nil }
+            let w = image.width, h = image.height
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            guard let context = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8,
+                                          bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return (w, h, bytes)
+        }
+        guard let x = pixels(a), let y = pixels(b), x.0 == y.0, x.1 == y.1, !x.2.isEmpty else { return 0 }
+        var error: Int64 = 0
+        for i in x.2.indices { error += Int64(abs(Int(x.2[i]) - Int(y.2[i]))) }
+        return 1 - Double(error) / (255 * Double(x.2.count))
     }
 
     static func hashSimilarity(_ a: String, _ b: String) -> Double {
@@ -441,9 +518,11 @@ enum Image {
         return n == 0 ? 1 : total / Double(n)
     }
 
-    static func inkF1(_ a: [UInt8], _ wa: Int, _ b: [UInt8], _ wb: Int, _ w: Int, _ h: Int, crop: (Int, Int, Int, Int)? = nil) -> Double {
-        let (x0, y0, x1, y1) = crop ?? (0, 0, w, h)
-        func ink(_ p: [UInt8], _ pw: Int, _ x: Int, _ y: Int) -> Bool { p[y * pw + x] < 180 }
+    static func inkF1(_ a: [UInt8], _ wa: Int, _ b: [UInt8], _ wb: Int, _ w: Int, _ h: Int, crop: (Int, Int, Int, Int)? = nil, offsetB: (Int, Int) = (0, 0)) -> Double {
+        let bounds = crop ?? (0, 0, w, h)
+        let x0 = max(0, min(w, bounds.0)), y0 = max(0, min(h, bounds.1))
+        let x1 = max(x0, min(w, bounds.2)), y1 = max(y0, min(h, bounds.3))
+        func ink(_ p: [UInt8], _ pw: Int, _ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < w && y < h && p[y * pw + x] < 180 }
         func near(_ p: [UInt8], _ pw: Int, _ x: Int, _ y: Int) -> Bool {
             for dy in -1...1 { for dx in -1...1 {
                 let xx = x + dx, yy = y + dy
@@ -454,8 +533,8 @@ enum Image {
         var inkA = 0, inkB = 0, aInB = 0, bInA = 0
         for y in y0..<min(y1, h) {
             for x in x0..<min(x1, w) {
-                let ia = ink(a, wa, x, y), ib = ink(b, wb, x, y)
-                if ia { inkA += 1; if near(b, wb, x, y) { aInB += 1 } }
+                let ia = ink(a, wa, x, y), ib = ink(b, wb, x + offsetB.0, y + offsetB.1)
+                if ia { inkA += 1; if near(b, wb, x + offsetB.0, y + offsetB.1) { aInB += 1 } }
                 if ib { inkB += 1; if near(a, wa, x, y) { bInA += 1 } }
             }
         }

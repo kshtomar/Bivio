@@ -32,7 +32,13 @@ private func checkDiagnostics(_ app:AppController,_ t:TestReport) throws {
     t.check(wrote && threadReport.contains("Reason:  Bivio has") && threadReport.contains("── Threads (") && threadReport.contains("Bivio.diagnostics"),
             "A thread-count report is written, listing every thread (the watchdog's own is named Bivio.diagnostics)")
     if threadReport.contains("Not recorded:") {t.note("sample couldn't record call stacks here: \(threadReport.components(separatedBy:"Not recorded: ").last?.prefix(120) ?? "")")}
-    else {t.check(threadReport.contains("com.apple.main-thread"),"The report includes sample's call stacks with queue names")}
+    else {
+        // sample can label a main thread serving several nested queues as DispatchQueue_<multiple>.
+        // Require a real thread record/call graph, rather than one specific OS queue-name spelling.
+        let mainRecord = threadReport.contains("com.apple.main-thread") || threadReport.range(of: #"Thread_[0-9]+: Main Thread\s+DispatchQueue_"#, options: .regularExpression) != nil
+        t.check(mainRecord && threadReport.contains("Call graph:"), "The report includes sample's main-thread call stacks with queue information")
+    }
+    t.check(labels.allSatisfy { threadReport.contains($0) }, "The diagnostic report describes every registered Bivio work queue")
 
     // 3. The main thread stops answering: a report, written while it is still blocked.
     let stallFolder=t.folder.appendingPathComponent("diagnostics-stall")

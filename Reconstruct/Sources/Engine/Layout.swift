@@ -665,11 +665,23 @@ final class DocumentLayout {
                 if c > m.left { m.right = 2 * c - m.left; m.columnRights = [m.right]; m.columnWidths = [m.right - m.left] }
             }
         }
+        // A sparse page's short text is not evidence of a narrow text column. Include its
+        // graphics in the observed block, otherwise side-by-side images exceed \linewidth.
+        if !m.twoColumn && body.count < 4 {
+            for page in pages {
+                for region in page.regions where region.box.minX >= m.left - 1 && region.box.maxX <= page.width + 1 {
+                    m.right = max(m.right, region.box.maxX)
+                }
+            }
+            m.columnRights = [m.right]; m.columnWidths = [m.right - m.left]
+        }
         if m.twoColumn, m.columnRights.count == 2 { m.columnSep = m.columnLefts[1] - m.columnRights[0] }
 
         // Paragraph indent: first lines that start a bit right of the column edge.
         var indents: [Double] = []
         for l in body {
+            if l.words.count >= 2, let label = l.words.first?.text,
+               Symbols.listBullets.contains(label) || label.range(of: #"^\(?[0-9a-zA-Z]+[.)]$"#, options: .regularExpression) != nil { continue }
             let col = m.twoColumn ? max(0, l.column - 1) : 0
             guard col < m.columnLefts.count else { continue }
             let d = l.left - m.columnLefts[col]

@@ -29,6 +29,18 @@ enum Tuning {
         static let defaultFontSize = 13
     }
 
+    /// PDF reconstruction resource limits, including the helper-to-app handoff.
+    enum PDFImport {
+        static let timeout: TimeInterval = 120
+        static let maxInputBytes = 128 << 20
+        static let maxPages = 2000
+        static let maxSourceBytes = 32 << 20
+        static let maxReportBytes = 1 << 20
+        static let maxAssetBytes = 512 << 20
+        static let maxAssets = 2000
+        static let logTailBytes = 8192
+    }
+
     /// The PDF preview.
     enum Preview {
         /// Smallest and largest zoom (1 = 100%).

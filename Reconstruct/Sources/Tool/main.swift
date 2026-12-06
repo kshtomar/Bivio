@@ -3,7 +3,7 @@ import Foundation
 // pdf2tex: rebuilds editable LaTeX from a PDF, and compares two PDFs.
 //
 //   pdf2tex reconstruct in.pdf -o folder [--engine pdflatex|xelatex|lualatex]
-//                                       [--compile pdflatex|xelatex|lualatex|auto|tectonic:/path] [--json]
+//                                       [--json]
 //   pdf2tex compare original.pdf rebuilt.pdf [--tex main.tex] [--json] [--png folder]
 //   pdf2tex inspect in.pdf
 //   pdf2tex metadata in.pdf
@@ -25,7 +25,7 @@ func json(_ obj: Any) -> String {
 }
 
 guard let cmd = args.first else {
-    fail("usage: pdf2tex reconstruct in.pdf -o folder [--engine E] [--compile E|auto|tectonic:/path] [--json]\n       pdf2tex compare a.pdf b.pdf [--tex main.tex] [--json] [--png folder]\n       pdf2tex inspect in.pdf | metadata in.pdf | version")
+    fail("usage: pdf2tex reconstruct in.pdf -o folder [--engine E] [--json]\n       pdf2tex compare a.pdf b.pdf [--tex main.tex] [--json] [--png folder]\n       pdf2tex inspect in.pdf | metadata in.pdf | version")
 }
 
 switch cmd {
@@ -38,44 +38,32 @@ case "reconstruct":
     let outDir = URL(fileURLWithPath: option("-o") ?? input.deletingPathExtension().path + "-latex")
     var opts = ReconstructOptions()
     opts.engine = option("--engine")
-    if let n = option("--main") { opts.mainName = n }
+    guard !flag("--compile"), !flag("--main") else { fail("Compile imported projects through Bivio's sandboxed compiler; main.tex is fixed.") }
+    guard opts.engine == nil || ["pdflatex", "xelatex", "lualatex"].contains(opts.engine!) else { fail("Unknown engine") }
+    guard !FileManager.default.fileExists(atPath: outDir.path),
+          (try? FileManager.default.destinationOfSymbolicLink(atPath: outDir.path)) == nil else { fail("Use a new project folder; existing paths are never overwritten.") }
     let rec: Reconstructor
     do { rec = try Reconstructor(url: input, options: opts) } catch { fail("\(error)", code: 3) }
-    var out = rec.run()
+    let out = rec.run()
     let fm = FileManager.default
     do {
-        try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outDir, withIntermediateDirectories: false)
         for f in out.files {
+            guard f.path.range(of: #"^images/image[0-9]+\.(png|jpg)$"#, options: .regularExpression) != nil else { fail("Unsafe generated image path") }
             let u = outDir.appendingPathComponent(f.path)
             try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
             try f.data.write(to: u)
         }
-        try out.tex.write(to: outDir.appendingPathComponent(opts.mainName), atomically: true, encoding: .utf8)
+        try out.tex.write(to: outDir.appendingPathComponent(opts.mainName), atomically: false, encoding: .utf8)
     } catch { fail("Can't write to \(outDir.path): \(error)", code: 4) }
     var report = out.report
+    do { try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: outDir.appendingPathComponent("import-report.json"), options: []) } catch { fail("Could not write import report: \(error)", code: 4) }
     report["main"] = outDir.appendingPathComponent(opts.mainName).path
     report["files"] = out.files.map { $0.path }
-    if let c = option("--compile") {
-        let kind = c == "auto" ? out.engine : c
-        guard var engine = CompileEngine.find(kind) else { fail("No \(kind) on this Mac.", code: 5) }
-        if let cache = ProcessInfo.processInfo.environment["TECTONIC_CACHE_DIR"] { engine.environment["TECTONIC_CACHE_DIR"] = cache }
-        if engine.kind == "tectonic" { engine.extraArguments = (option("--tectonic-args") ?? "").split(separator: " ").map(String.init) }
-        let outcome = Repair.compileAndRepair(tex: out.tex, in: outDir, mainName: opts.mainName, engine: engine)
-        out.tex = outcome.tex
-        report["compiled"] = outcome.compiled
-        report["repairs"] = outcome.repairs
-        report["pdf"] = outcome.pdf?.path ?? NSNull()
-        if !outcome.compiled {
-            report["compileLogTail"] = outcome.log.components(separatedBy: "\n").suffix(40).joined(separator: "\n")
-        }
-    }
     if flag("--json") { print(json(report)) } else {
         print("Wrote \(report["main"]!) (\(out.files.count) image file\(out.files.count == 1 ? "" : "s"))")
-        if let c = report["compiled"] as? Bool { print(c ? "Compiled." : "Did not compile.") }
         for w in out.report["warnings"] as? [String] ?? [] { print("warning: \(w)") }
-        for r in report["repairs"] as? [String] ?? [] { print("repair: \(r)") }
     }
-    if let c = report["compiled"] as? Bool, !c { exit(1) }
 
 case "compare":
     guard args.count >= 3 else { fail("usage: pdf2tex compare a.pdf b.pdf") }

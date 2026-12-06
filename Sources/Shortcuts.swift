@@ -129,6 +129,7 @@ extension AppController:NSMenuItemValidation {
     }
     var canInsertLatexCommand:Bool {window?.isKeyWindow == true && current?.pathExtension.lowercased() == "tex" && !packagesShown && !symbolsShown && window.firstResponder === editor}
     func validateMenuItem(_ item:NSMenuItem)->Bool {
+        if item.action == #selector(importPDF) { return !pdfImporting && !isBuilding && !isInstalling }
         if item.action == #selector(insertLatexCommand(_:)) {return canInsertLatexCommand}
         if [#selector(contextRename(_:)),#selector(contextSetMain(_:)),#selector(contextDelete(_:))].contains(item.action) {return !isBuilding}
         if item.action == #selector(exportPDF) {return main != nil}

@@ -87,7 +87,20 @@ struct SourceMetadata {
         }
         if let p = m.preamble { m.absorb(preamble: p) }
         m.packages = SourceMetadata.dedupe(m.packages)
+        // Metadata is data, never executable TeX. Keep only simple declarative options.
+        m.packages = m.packages.prefix(128).map { PackageUse(name: $0.name, options: safeOptions($0.options)) }
+        m.classOptions = m.classOptions.filter { safeOptions($0) == $0 }.prefix(32).map { $0 }
         return m
+    }
+
+    static func safeOptions(_ value: String?) -> String? {
+        guard let value, !value.isEmpty, value.utf8.count <= 1024,
+              value.range(of: #"^[A-Za-z0-9 ,.=:+/_-]+$"#, options: .regularExpression) != nil else { return nil }
+        return value
+    }
+
+    static func comment(_ value: String) -> String {
+        value.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) || $0.value == 0x2028 || $0.value == 0x2029 ? " " : String($0) }.joined()
     }
 
     mutating func absorb(classSpec: String) {
@@ -98,7 +111,7 @@ struct SourceMetadata {
             let opts = inner.drop(while: { $0 != "[" }).dropFirst().prefix(while: { $0 != "]" })
             let name = inner.drop(while: { $0 != "{" }).dropFirst().prefix(while: { $0 != "}" })
             documentClass = String(name); classOptions += opts.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        } else if let open = s.firstIndex(of: "["), let close = s.firstIndex(of: "]") {
+        } else if let open = s.firstIndex(of: "["), let close = s.firstIndex(of: "]"), open < close {
             documentClass = String(s[..<open]).trimmingCharacters(in: .whitespaces)
             classOptions += s[s.index(after: open)..<close].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         } else {
@@ -126,6 +139,16 @@ struct SourceMetadata {
             absorb(classSpec: ns.substring(with: match.range).replacingOccurrences(of: "\\documentclass", with: ""))
         }
         if found { return }
+        // Never mistake braces belonging to an arbitrary TeX command for a package name.
+        // A raw preamble may contain anything; only explicit package/class declarations count.
+        if text.contains("\\") {
+            let simple = text.replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
+            for item in simple.split(whereSeparator: { ",; \t\r\n".contains($0) }) {
+                let token = String(item)
+                if !token.contains("\\"), !token.contains("{"), !token.contains("}") { add(token, options: nil) }
+            }
+            return
+        }
         // "[opts]{name}" items.
         let braced = try! NSRegularExpression(pattern: #"(?:\[([^\]]*)\])?\{([^}]*)\}"#)
         let bm = braced.matches(in: text, range: NSRange(location: 0, length: ns.length))
@@ -189,7 +212,9 @@ struct SourceMetadata {
     }
 
     mutating func absorb(preamble p: String) {
-        absorb(list: p)
+        let declarations = try! NSRegularExpression(pattern: #"\\(?:usepackage|RequirePackage|documentclass)\s*(?:\[[^\]]*\])?\s*\{[^}]*\}"#)
+        let ns = p as NSString
+        for match in declarations.matches(in: p, range: NSRange(location: 0, length: ns.length)) { absorb(list: ns.substring(with: match.range)) }
     }
 
     mutating func absorbXMP(_ xmp: String) {

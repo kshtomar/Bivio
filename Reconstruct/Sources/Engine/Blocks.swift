@@ -149,7 +149,8 @@ extension Reconstructor {
         let first = ws[0].text
         guard first.range(of: #"^([0-9]+(\.[0-9]+)*|[A-Z](\.[0-9]+)*)\.?$"#, options: .regularExpression) != nil else { return nil }
         let gap = ws[1].left - ws[0].right
-        guard gap > 0.55 * l.size else { return nil }
+        let recognizedHeading = ws[1].glyphs.first?.forceSpaceBefore == true && boldFraction(l) > 0.85 && l.size > 1.12 * m.size
+        guard gap > 0.55 * l.size || recognizedHeading else { return nil }
         let rest = ws[1...].flatMap { Array($0.glyphs) }
         return (first.hasSuffix(".") ? String(first.dropLast()) : first, rest)
     }
@@ -336,7 +337,9 @@ extension Reconstructor {
     }
 
     func floatSpec(_ box: Box, page: PageLayout) -> String {
-        let lines = page.lines.filter { !$0.used }
+        // Everything else on the page counts, tables and captions included (their lines are marked
+        // used by then), but not the float's own caption.
+        let lines = page.lines.filter { !box.expanded(1).contains($0.box) }
         let above = lines.contains { $0.box.minY > box.maxY + 2 && $0.box.xOverlap(box) > 0 }
         let belowLines = lines.contains { $0.box.maxY < box.minY - 2 && $0.box.xOverlap(box) > 0 }
         // Where the float sits, with LaTeX's other places allowed after it as fallbacks.

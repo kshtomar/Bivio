@@ -14,3 +14,11 @@ Bivio's own code is under the MIT License (see `LICENSE`). The repository and th
 | **MCP server packages** | Listed in `MCP/package-lock.json`, installed by `npm ci` and bundled into `Contents/Resources/MCP` | Each package's own license: MIT, ISC, BSD-2-Clause or BSD-3-Clause |
 
 Tectonic's pinned version and checksum are in `scripts/build.sh`. The other parts' upstream sources, pinned versions and regeneration steps are in each `Vendor/*/UPSTREAM.md`.
+
+## PDFium
+
+PDF reconstruction uses PDFium, the Chromium PDF engine, from the pinned chromium/8193
+build described in [Vendor/PDFium/UPSTREAM.md](Vendor/PDFium/UPSTREAM.md). PDFium uses
+BSD-3-Clause licensing; the binary distribution also includes the component licenses
+collected under `Vendor/PDFium/licenses/`. These notices ship in Bivio's Resources/Licenses/PDFium.
+The binary distributor's MIT license is preserved in `Vendor/PDFium/LICENSE`.

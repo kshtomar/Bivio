@@ -93,3 +93,28 @@ Report security issues privately through GitHub's private vulnerability reportin
 - a folder granted under `/var` is really readable in the sandbox, and agents are refused `/etc`, `/private/etc` and `/var/db`
 - a runaway compile stops at its processor-time limit with nothing else stopping it
 - with TeX Live installed, LuaLaTeX's Lua and a project's `latexmkrc` can't write TeX Live's per-user folders, and a package one project plants in its TeX Live cache is invisible to another
+
+## PDF-to-LaTeX import
+
+PDF input is untrusted. The native app validates an unlocked local PDF of 1–2000 pages and
+up to 128 MB, then launches the bundled PDFium reconstruction helper in a separate Seatbelt
+sandbox. It can read the selected PDF and its helper directory, and can write only a newly
+created private staging directory. Network access is denied. Imports have a 120-second wall
+clock limit and a processor-time limit; timed-out processes are terminated and staging is removed.
+A complete result is moved to a previously nonexistent destination; existing folders and symlinks
+are rejected. Neither source paths nor metadata choose output filenames.
+
+Metadata contributes package names and simple declarative options, never executable preamble
+text. Comments and font identifiers are sanitized. Embedded images are decoded with bounded
+pixel dimensions, extracted as image files, and deduplicated by encoded content. Vector graphics
+become editable TikZ. The app uses its existing sandboxed compiler for the resulting TeX; the
+helper does not compile it. All PDF parsers have residual parser/resource-exhaustion risk, so keep
+PDFium current and report unsupported/malformed documents rather than treating import as a
+validation guarantee. PDF reconstruction is approximate. Native Vision OCR runs in the orchestration stage on rendered pixels; only recognized text and rectangles enter the strict PDF parser sandbox. Scan backgrounds are retained as reference assets rather than used as page-image substitutes for editable source.
+
+The native handoff validates the complete helper output before writing project settings or
+publishing it: only regular, singly linked source/report/image files in real directories are
+accepted. Unexpected entries and helper-created project settings are rejected. The handoff caps
+source at 32 MiB, its JSON report at 1 MiB, and combined assets at 512 MiB / 2000 files. Helper
+forks are denied; the parent reads error-log tails through its original descriptor so a replaced
+pathname cannot redirect an error response to another file.

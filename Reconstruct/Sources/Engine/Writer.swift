@@ -1,15 +1,17 @@
 import Foundation
+import CryptoKit
 
 extension Reconstructor {
     // MARK: Images
 
     func saveImage(_ img: PageImage) -> String? {
         guard !img.data.isEmpty else { return nil }
-        if let existing = imagePaths[img.hash + img.fileExtension] { return existing }
+        let key = SHA256.hash(data: img.data).map { String(format: "%02x", $0) }.joined()
+        if let existing = imagePaths[key] { return existing }
         let n = imagePaths.count + 1
         let path = "\(options.imageFolder)/image\(n).\(img.fileExtension)"
         files.append((path, img.data))
-        imagePaths[img.hash + img.fileExtension] = path
+        imagePaths[key] = path
         packages.insert("graphicx")
         stats["images", default: 0] += 1
         return path
@@ -59,7 +61,7 @@ extension Reconstructor {
                     if let last = comps.last, let v = Int(last) {
                         if v != counters[effLevel] + 1 { pre += "\\setcounter{\(cmd.dropFirst())}{\(v - 1)}\n" }
                         counters[effLevel] = v
-                    } else if let last = comps.last, last.count == 1, let c = last.first, c.isLetter {
+                    } else if let last = comps.last, last.count == 1, let c = last.first, c.isASCII, c.isLetter {
                         let v = Int(c.asciiValue! - (c.isUppercase ? 64 : 96))
                         if v != counters[effLevel] + 1 { pre += "\\setcounter{\(cmd.dropFirst())}{\(v - 1)}\n" }
                         counters[effLevel] = v
@@ -99,6 +101,8 @@ extension Reconstructor {
             }
             _ = k
         }
+        // Even a completely blank PDF should produce a buildable document with its pages.
+        if body.isEmpty { body = (0..<layout.pages.count).map { _ in "\\null" }; body = [body.joined(separator: "\n\\clearpage\n")] }
         let pre = preamble()
         var doc = pre + "\n\\begin{document}\n\n" + body.joined(separator: "\n\n") + "\n\n\\end{document}\n"
         doc = doc.replacingOccurrences(of: "\n\n\n", with: "\n\n")
@@ -164,6 +168,7 @@ extension Reconstructor {
                 switch e.kind {
                 case .figure(let f): out.append(figureLatex(f, element: e))
                 case .table(let t): out.append(tableLatex(t, element: e))
+                case .framed(let lines, let box): out.append(framedLatex(lines, box: box))
                 default: break
                 }
             }
@@ -468,11 +473,14 @@ extension Reconstructor {
             }
             content.append(piece)
         }
-        if f.caption.isEmpty && !e.isFloat {
-            return "\\begin{center}\n" + content.joined(separator: "\n") + "\n\\end{center}"
-        }
         if f.caption.isEmpty {
-            return "\\begin{center}\n" + content.joined(separator: "\n") + "\n\\end{center}"
+            var spacing = ""
+            let page = layout.pages[e.page]
+            if page.lines.count < 4, let before = page.lines.filter({ $0.baseline > f.box.maxY }).map({ $0.baseline }).min() {
+                let gap = before - f.box.maxY - layout.metrics.baselineSkip
+                if gap > 2 * layout.metrics.baselineSkip { spacing = "\\vspace{\(gap.fmt(2))bp}\n" }
+            }
+            return spacing + "\\begin{center}\n" + content.joined(separator: "\n") + "\n\\end{center}"
         }
         let caption = captionLatex(f.caption)
         let env = e.wide ? "figure*" : "figure"

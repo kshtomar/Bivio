@@ -1,6 +1,6 @@
 {
   "name": "bivio-mcp",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Local MCP tools for the running Bivio app",
   "scripts": {
     "build": "node build.mjs",

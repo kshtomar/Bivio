@@ -57,3 +57,11 @@ Use [scripts/bivio.sh](scripts/bivio.sh), a deterministic MCP client for the ins
 ```
 
 `--list` discovers the installed MCP tool schemas. The updated app is at `~/Applications/Bivio.app`; the client starts it when necessary. This requires Node.js on the same Mac. If the app/bridge is unavailable, report that specific failure instead of silently switching to a different compiler or assuming a build succeeded.
+
+## Reconstruct a PDF as editable LaTeX
+
+Use `import_pdf` with an absolute local `pdf_path` and a new absolute `project_path` whose parent exists. No existing destination is overwritten. The original PDF is read only. The offline PDFium helper runs in an isolated sandbox and produces `main.tex`, extracted image assets, editable TikZ and `import-report.json`. The project uses the built-in XeLaTeX compiler; compile and inspect its output with the normal tools. Packages are never downloaded during import.
+
+Read `report` and `warnings`: PDF reconstruction is approximate, particularly for math, complex layouts, gradients, clipping and rotated images. Pages without a text layer use native Apple Vision OCR when recognition succeeds. Review OCR spelling, reading order, math and font sizes. Full-page scan images are saved as reference assets, not placed behind recovered text. Never describe the source as an exact recovery of the original macros. `get_state.importing_pdf` indicates reconstruction activity. Avoid retrying an import after a timeout until checking the destination and current state.
+
+The tool saves the current buffer safely before starting. It rejects a build, package installation, second import or open dialog. If the user edits or switches projects during reconstruction, `opened` is false and their work stays open; the newly created project path is still returned. Refresh the session ID from returned `state` if `opened` is true. Native equivalent: File → Import PDF as LaTeX Project.

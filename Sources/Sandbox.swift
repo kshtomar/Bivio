@@ -50,6 +50,8 @@ struct Sandbox {
     /// pdflatex, for example), so a document stuck in an infinite loop stops even if Bivio
     /// quits, crashes or is killed while it runs. nil: no limit.
     var cpuSeconds: Int?
+    /// A PDF parser needs threads but no child processes. Compilers retain their existing fork permission.
+    var allowProcessFork = true
 
     /// The real path, as the sandbox sees it (/var → /private/var, symbolic links resolved).
     /// Foundation's resolvingSymlinksInPath spells /private/var, /private/tmp and /private/etc as
@@ -85,7 +87,7 @@ struct Sandbox {
             "(version 1)",
             "(deny default)",
             "(import \"system.sb\")",
-            "(allow process-fork)",
+            allowProcessFork ? "(allow process-fork)" : "(deny process-fork)",
             "(allow signal (target same-sandbox))",
             // stat() anywhere (names and sizes only, not contents or listings), for path lookups.
             "(allow file-read-metadata)",

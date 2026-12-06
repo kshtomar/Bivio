@@ -26,9 +26,9 @@ extension Reconstructor {
     func preamble() -> String {
         let engine = chosenEngine
         var lines: [String] = []
-        lines.append("% Reconstructed from \(source.url.lastPathComponent) by pdf2tex. Edit freely: the text, structure,")
+        lines.append("% Reconstructed from \(SourceMetadata.comment(source.url.lastPathComponent)) by pdf2tex. Edit freely: the text, structure,")
         lines.append("% equations, tables and drawings are ordinary LaTeX; images are in \(options.imageFolder)/.")
-        let producer = [meta.producer, meta.creator].compactMap { $0 }.joined(separator: ", ")
+        let producer = SourceMetadata.comment([meta.producer, meta.creator].compactMap { $0 }.joined(separator: ", "))
         lines.append("% Engine: \(engine)\(producer.isEmpty ? "" : " (the PDF says: \(producer))")")
         lines.append("% !TEX program = \(engine)")
 
@@ -73,7 +73,15 @@ extension Reconstructor {
             if p.name == "geometry" && p.options == nil { continue }   // written below, with the measured layout
             if p.name == "hyperref" { continue }   // last
             if ["inputenc"].contains(p.name) && engine != "pdflatex" { continue }
-            out.append("\\usepackage\(p.options.map { "[\($0)]" } ?? ""){\(p.name)}")
+            let declaration = "\\usepackage\(p.options.map { "[\($0)]" } ?? ""){\(p.name)}"
+            let required = packages.union(math.packages).union(inline.packages).union(["geometry", "fontspec", "unicode-math"])
+            if required.contains(p.name) {
+                out.append(declaration)
+            } else {
+                // Metadata often names private style files or source-only utilities. They are
+                // advisory unless recovered content needs them; preserve them when available.
+                out.append("\\IfFileExists{\(p.name).sty}{\(declaration)}{\\PackageWarningNoLine{Bivio}{Metadata package \(p.name) unavailable; skipped}}")
+            }
             used.insert(p.name)
         }
 
@@ -213,6 +221,10 @@ extension Reconstructor {
             footskip = bottomY - footerY
         } else {
             bottomY = ordinary ?? mtr.bottom
+            // Graphics can be much lower than the last line of prose on sparse pages.
+            for region in pages.flatMap({ $0.regions }) {
+                bottomY = min(bottomY, region.box.minY - 2 * mtr.baselineSkip)
+            }
         }
         var textHeight = bodyTop - bottomY
         textHeight = max(textHeight, 5 * mtr.baselineSkip)
@@ -220,17 +232,45 @@ extension Reconstructor {
         if let p = paper { o.append(p) } else { o.append("paperwidth=\(pw.fmt(2))bp"); o.append("paperheight=\(ph.fmt(2))bp") }
         let left = mtr.left
         let width = mtr.right - mtr.left
-        o.append("left=\(left.fmt(2))bp")
-        o.append("textwidth=\(width.fmt(2))bp")
-        o.append("top=\((ph - bodyTop).fmt(2))bp")
-        o.append("textheight=\(textHeight.fmt(2))bp")
-        if let fs = footskip, fs > 5, fs < 120 { o.append("footskip=\(fs.fmt(2))bp") }
+        // Margins in round units (margin=30mm) when the measurements are that close to them: what
+        // the author most likely wrote, and exact, where a page filled to its last point would
+        // otherwise lose a line to a measurement a fraction of a point short.
+        let margins = [left, pw - mtr.right, ph - bodyTop, bottomY]
+        let nice = footers.isEmpty ? [] : margins.compactMap { Reconstructor.niceLength($0) }
+        if nice.count == 4 {
+            if Set(nice).count == 1 { o.append("margin=\(nice[0])") }
+            else if nice[0] == nice[1] && nice[2] == nice[3] { o.append("hmargin=\(nice[0])"); o.append("vmargin=\(nice[2])") }
+            else { o += ["left=\(nice[0])", "right=\(nice[1])", "top=\(nice[2])", "bottom=\(nice[3])"] }
+        } else {
+            o.append("left=\(left.fmt(2))bp")
+            o.append("textwidth=\(width.fmt(2))bp")
+            o.append("top=\((ph - bodyTop).fmt(2))bp")
+            // Half a point of slack: never less room than the original had, never room for a line more.
+            o.append("textheight=\((textHeight + 0.5).fmt(2))bp")
+        }
+        if let fs = footskip, fs > 5, fs < 120, abs(fs - 30 * 72 / 72.27) > 0.15 {
+            o.append("footskip=" + (Reconstructor.niceLength(fs) ?? "\(fs.fmt(2))bp"))
+        }
         if let hy = pages.compactMap({ $0.header.first?.baseline }).first {
             let sep = hy - bodyTop - 0 // distance from the header's baseline to the top of the body
             if sep > 2 { o.append("headsep=\((sep - 2).fmt(2))bp"); o.append("headheight=14pt") }
         }
         if mtr.twoColumn { o.append("columnsep=\(mtr.columnSep.fmt(2))bp") }
         return "\\usepackage[\(o.joined(separator: ","))]{geometry}"
+    }
+
+    /// A length written in a round unit when the measurement (in bp) is within 0.12 bp of one:
+    /// whole or half millimetres, eighths of an inch, tenths of a centimetre, whole points.
+    static func niceLength(_ bp: Double) -> String? {
+        let units: [(String, Double, Double)] = [("in", 72, 0.125), ("cm", 72 / 2.54, 0.1), ("mm", 72 / 25.4, 0.5), ("pt", 72 / 72.27, 1)]
+        var best: (String, Double)?
+        for (unit, per, step) in units {
+            let v = bp / per
+            let snapped = (v / step).rounded() * step
+            let err = abs(snapped - v) * per
+            if snapped > 0, err < 0.12, best == nil || err < best!.1 - 0.01 { best = (snapped.fmt(3) + unit, err) }
+        }
+        return best?.0
     }
 
     /// TeX Gyre and other OpenType families loaded by file name, so fontspec finds them in a TeX
@@ -293,7 +333,12 @@ extension Reconstructor {
                 if gyre { pkgs.append("\\usepackage{tgpagella}") }
                 else { pkgs.append(mathFamilies["palatino"] != nil && !mathFonts.keys.contains(where: { $0.uppercased().hasPrefix("STANDARDSYM") }) ? "\\usepackage{newpxtext,newpxmath}" : "\\usepackage{mathpazo}") }
             case .helvetica:
-                pkgs.append(gyre ? "\\usepackage{tgheros}" : layout.metrics.fontScale < 0.99 ? "\\usepackage[scaled]{helvet}" : "\\usepackage{helvet}")
+                if unicodeEngine && !gyre {
+                    pkgs.append("\\usepackage{fontspec}")
+                    setup.append("\\IfFontExistsTF{Helvetica}{\\setsansfont{Helvetica}}{}")
+                } else {
+                    pkgs.append(gyre ? "\\usepackage{tgheros}" : layout.metrics.fontScale < 0.99 ? "\\usepackage[scaled]{helvet}" : "\\usepackage{helvet}")
+                }
                 setup.append("\\renewcommand{\\familydefault}{\\sfdefault}")
                 inline.mainFamilySans = true
             case .charter: pkgs.append("\\usepackage{charter}")
@@ -302,11 +347,12 @@ extension Reconstructor {
             case .garamond: pkgs.append("\\usepackage{ebgaramond}")
             case .kpfonts: pkgs.append("\\usepackage{kpfonts}")
             case .courier: pkgs.append("\\usepackage{courier}"); setup.append("\\renewcommand{\\familydefault}{\\ttdefault}")
-            case .other(let name):
+            case .other(let name) where name.range(of: #"^[A-Za-z0-9 ._-]+$"#, options: .regularExpression) != nil:
                 if unicodeEngine {
                     pkgs.append("\\usepackage{fontspec}")
                     setup.append("\\IfFontExistsTF{\(name)}{\\setmainfont{\(name)}}{}")
                 }
+            case .other: break
             }
         }
         // unicode-math's font.
@@ -319,7 +365,7 @@ extension Reconstructor {
         if let mono = monoCounts.max(by: { $0.value.1 < $1.value.1 })?.value.0, mono.family != main.family {
             switch mono.family {
             case .courier: if main.family != .times || mathFamilies["times"] == nil { pkgs.append("\\usepackage{courier}") }
-            case .other(let name) where unicodeEngine:
+            case .other(let name) where unicodeEngine && name.range(of: #"^[A-Za-z0-9 ._-]+$"#, options: .regularExpression) != nil:
                 if !pkgs.contains("\\usepackage{fontspec}") { pkgs.append("\\usepackage{fontspec}") }
                 setup.append("\\IfFontExistsTF{\(name)}{\\setmonofont{\(name)}}{}")
             default: break

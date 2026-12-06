@@ -1,7 +1,6 @@
 import Foundation
 
 extension Reconstructor {
-    private static let bullets: Set<String> = ["•", "–", "—", "-", "∗", "*", "·", "◦", "▪", "■", "►", "▶", "✓", "○", "●", "⋆", "∘", "⊳", "▸"]
 
     func listLabel(_ l: TextLine) -> (label: String, textX: Double, ordered: Bool)? {
         let ws = l.words
@@ -13,7 +12,7 @@ extension Reconstructor {
         let (left, _) = columnBounds(l)
         // Labels are indented; a line that starts at the margin with "Q." is text.
         guard ws[1].left - left > 0.9 * m.size, w0.left > left + 0.5 * m.size else { return nil }
-        if Reconstructor.bullets.contains(t) { return (t, ws[1].left, false) }
+        if Symbols.listBullets.contains(t) { return (t, ws[1].left, false) }
         if t.range(of: #"^(\(?([0-9]{1,3}|[a-z]|[ivxlc]{1,5}|[A-Z])[\.\)]|\(([0-9]{1,3}|[a-z]|[ivxlc]{1,5}|[A-Z])\))$"#, options: .regularExpression) != nil {
             // Not a numbered heading or an equation number.
             if headingNumber(l) != nil && boldFraction(l) > 0.8 { return nil }
@@ -118,7 +117,12 @@ extension Reconstructor {
                 i += 1
                 continue
             case .object(let e):
-                if !parts.isEmpty && (e.isFloat) {
+                // A float, or a centred table or framed box that follows text: part of the paragraph
+                // flow, as LaTeX reads an environment with no blank line before it (a blank line would
+                // add \partopsep above a centred environment).
+                var inFlow = e.isFloat
+                switch e.kind { case .table, .framed: inFlow = true; default: break }
+                if !parts.isEmpty && inFlow {
                     parts.append(.float(e))
                 } else {
                     flush()
@@ -250,7 +254,9 @@ extension Reconstructor {
                     // Evidence for the paragraph style: indented first lines, or flush ones after a gap.
                     if !parts.isEmpty || prevBottom != nil {
                         if indented { indentEvidence += 1 }
-                        else if gapAbove > 1.3 * m.baselineSkip, gapAbove < 3 * m.baselineSkip, !parts.isEmpty { parskipGaps.append(gapAbove - m.baselineSkip) }
+                        // Between two prose paragraphs only (headings, displays and floats have space of their own).
+                        else if gapAbove > 1.3 * m.baselineSkip, gapAbove < 3 * m.baselineSkip, case .text? = parts.last,
+                                let pl = prevLine, pl.page == l.page, !isFullWidth(pl) { parskipGaps.append(gapAbove - m.baselineSkip) }
                     }
                     flush()
                     paraIndent = indented
@@ -502,6 +508,20 @@ extension Reconstructor {
             let prev = ls.last!
             let gap = prev.box.minY - l.box.maxY
             let displayish = isDisplayLine(l) || (mathFraction(l) > 0.5 && indentOf(l) > 1.5 * m.size && l.glyphs.count < 30)
+            // A denominator can consist entirely of upright digits, which are not classified as
+            // math-font glyphs. A nearby fraction rule with a numerator already in this display
+            // is geometric evidence that those digits belong to the same equation.
+            let denominator = l.glyphs.count <= 60 && indentOf(l) > 2 * m.size && layout.pages[first.page].rules.enumerated().contains { index, rule in
+                guard rule.horizontal, !(consumedRules[first.page]?.contains(index) ?? false),
+                      rule.length < 0.9 * m.textWidth,
+                      l.box.minX >= rule.box.minX - 2, l.box.maxX <= rule.box.maxX + 2,
+                      rule.y >= l.box.maxY - 0.5, rule.y - l.box.maxY < 1.1 * m.size else { return false }
+                return ls.contains { line in line.glyphs.contains { glyph in
+                    glyph.box.midX >= rule.box.minX - 1 && glyph.box.midX <= rule.box.maxX + 1
+                        && glyph.box.minY >= rule.y - 0.5 && glyph.box.minY - rule.y < 1.3 * m.size
+                } }
+            }
+            if denominator { ls.append(l); j += 1; continue }
             if displayish && gap < 1.6 * m.baselineSkip { ls.append(l); j += 1; continue }
             // Pieces of the same formula (limits, denominators) sit tight under it.
             if gap < 0.25 * m.size && mathFraction(l) > 0.3 && indentOf(l) > 2 * m.size { ls.append(l); j += 1; continue }

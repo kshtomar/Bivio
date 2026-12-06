@@ -21,10 +21,12 @@ enum WorkQueues {
     /// Checking the open project for changes made outside Bivio, off the main thread, so a project
     /// folder that stops answering (a stalled iCloud Drive) can't freeze Bivio.
     static let files = DispatchQueue(label: "Bivio.files", qos: .utility)
+    /// PDF reconstruction waits on its isolated helper without occupying a compiler queue.
+    static let pdfImport = DispatchQueue(label: "Bivio.pdfImport", qos: .userInitiated)
     /// Rendered examples in package descriptions.
     static let previews = DispatchQueue(label: "Bivio.previews", qos: .utility)
 
-    static let all = [build, packages, syncTeX, symbols, agentBridge, files, previews]
+    static let all = [build, packages, syncTeX, symbols, agentBridge, files, pdfImport, previews]
 }
 
 /// Intervals for Instruments' Points of Interest track: compiles, PDF swaps, SyncTeX lookups and

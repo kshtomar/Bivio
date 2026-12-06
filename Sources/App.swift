@@ -81,6 +81,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     var loadedText = ""
     var revision = 0
     var session = UUID()
+    var pdfImportCancellation: PDFImportCancellation?
+    var terminateAfterPDFImport = false
+    var pdfImporting = false
     var isBuilding = false
     var buildAgain = false
     var saveTimer: Timer?
@@ -240,6 +243,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         let file = NSMenu(title:"File"); let fi = NSMenuItem(); fi.title="File"; fi.submenu=file; menu.addItem(fi)
         addMenu(file,"New Project…",#selector(newProject),"n")
         addMenu(file,"Open Project or TeX File…",#selector(openPanel),"o")
+        addMenu(file,"Import PDF as LaTeX Project…",#selector(importPDF),"")
         addMenu(file,"New File",#selector(newFile),"",shift:false)
         addMenu(file,"New Folder",#selector(newFolder),"")
         addMenu(file,"Save",#selector(saveAction),"s")
@@ -972,9 +976,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
         // Unsaved edits and a folder that won't answer: ask rather than hang trying to save.
         if dirty,current != nil,let project,!folderProbe.responds(project) {
             guard confirmQuitWithoutSaving?() ?? askQuitWithoutSaving(project) else{return .terminateCancel}
-            compiler?.cancel();return .terminateNow
+            compiler?.cancel();return stopPDFImportBeforeTermination()
         }
-        guard saveCurrent() else{return .terminateCancel};compiler?.cancel();return .terminateNow
+        guard saveCurrent() else{return .terminateCancel};compiler?.cancel();return stopPDFImportBeforeTermination()
     }
     func askQuitWithoutSaving(_ project:URL)->Bool {
         let alert=NSAlert()

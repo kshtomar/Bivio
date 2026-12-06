@@ -87,8 +87,9 @@ final class HangDiagnostics {
         Process: \(getpid())
         Threads: \(HangDiagnostics.threadCount())
 
-        Bivio's own background work runs on queues named "Bivio.…" (build, syncTeX, agentBridge,
-        packages, symbols, previews). Other queues and unnamed threads belong to macOS frameworks.
+        Bivio's own background work runs on queues named:
+        \(WorkQueues.all.map(\.label).joined(separator: ", ")).
+        Other queues and unnamed threads belong to macOS frameworks.
 
         \(HangDiagnostics.threadTable())
         """

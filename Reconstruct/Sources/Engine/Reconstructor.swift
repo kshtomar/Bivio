@@ -59,6 +59,7 @@ final class Reconstructor {
 
     init(url: URL, options: ReconstructOptions = ReconstructOptions()) throws {
         source = try PDFSource(url: url)
+        guard source.pageCount > 0, source.pageCount <= options.maxPages else { throw PDFSourceError.cannotOpen(url.path, 6) }
         self.options = options
         layout = DocumentLayout(source: source, withImages: true, maxPages: options.maxPages)
         meta = SourceMetadata.read(source)
@@ -68,8 +69,17 @@ final class Reconstructor {
     }
 
     func run() -> ReconstructionOutput {
+        if layout.raw.allSatisfy({ $0.glyphs.isEmpty }) { warnings.append("No extractable text was found. This PDF may be blank, a poor-quality scan or outlined text. Text recognition could not recover editable prose; review the retained images and paths.") }
+        if layout.raw.contains(where: { $0.shadings > 0 }) { warnings.append("PDF gradient shadings cannot yet be reconstructed as editable TikZ.") }
+        if layout.raw.contains(where: { $0.images.contains(where: { $0.rotated }) }) { warnings.append("Some images are rotated or skewed; their bounding rectangles are approximated.") }
+        if !source.ocrPages.isEmpty {
+            warnings.append("Text recognition was used on pages \(source.ocrPages.sorted().map { String($0 + 1) }.joined(separator: ", ")). Check spelling, math, reading order and inferred font sizes. Full-page scans are reference assets, not page images in the LaTeX.")
+            for page in layout.raw { for image in page.referenceScans { _ = saveImage(image); stats["referenceScans", default: 0] += 1 } }
+        }
         analyze()
-        let tex = write()
+        var tex = write()
+        if math.failures > 0 { warnings.append("\(math.failures) math fragments could not be fully reconstructed; review the formulas.") }
+        if !warnings.isEmpty { tex = warnings.map { "% Import notice: " + SourceMetadata.comment($0) }.joined(separator: "\n") + "\n" + tex }
         var report: [String: Any] = [:]
         report["pages"] = layout.pages.count
         report["engine"] = chosenEngine
@@ -78,6 +88,7 @@ final class Reconstructor {
         report["warnings"] = warnings
         report["stats"] = stats
         report["bodySize"] = layout.metrics.size
+        report["ocrPages"] = source.ocrPages.sorted().map { $0 + 1 }
         report["mathFailures"] = math.failures
         return ReconstructionOutput(tex: tex, files: files, engine: chosenEngine, report: report)
     }
