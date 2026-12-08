@@ -697,7 +697,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
     func pollFiles() {
         guard let project=project,!pollInFlight else{return}
         pollInFlight=true
-        let open=current,unsaved=dirty,token=session
+        let open=current,unsaved=dirty,token=session,sourceRevision=revision
         WorkQueues.files.async { [weak self] in
             guard let self else{return}
             let now=self.snapshot(project)
@@ -708,8 +708,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSTextViewDelegate, 
             let main=CFRunLoopGetMain()
             CFRunLoopPerformBlock(main,CFRunLoopMode.commonModes.rawValue) {
                 self.pollInFlight=false
+                guard self.session == token else{return}
                 if self.folderStalled {self.folderStalled=false;self.status.stringValue="\(project.lastPathComponent) is answering again"}
-                guard self.session == token,now != self.fingerprints else{return}
+                // An edit made (and perhaps saved) since this read began is newer than what was read:
+                // the result must not replace it or roll back the fingerprints. The next check reads again.
+                guard self.revision == sourceRevision,now != self.fingerprints else{return}
                 self.fingerprints=now
                 if let open,self.current == open,!self.dirty,let disk,disk != self.loadedText {
                     let selection=self.editor.selectedRange(); self.loadedText=disk; self.setEditor(disk)

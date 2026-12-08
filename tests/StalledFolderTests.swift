@@ -114,6 +114,22 @@ private func checkStalledFolders(_ app:AppController,_ t:TestReport) throws {
     })
     t.check(noticed,"After the folder answers, the change check still notices files added outside Bivio")
 
+    // A completed background read may still be waiting for the main run loop when a local
+    // edit is saved. Deliver that old result after saving, without relying on a timing race.
+    try require(changeCheckSettled(),"No change check is left before the stale-read case")
+    let pollDate=app.pollTimer?.fireDate
+    app.pollTimer?.fireDate = .distantFuture
+    app.pollFiles();WorkQueues.files.sync{}
+    try require(app.pollInFlight,"The background result is queued for the main run loop")
+    let updated=app.editor.string + "% Saved after the background disk read.\n"
+    app.editor.insertText(updated,replacementRange:NSRange(location:0,length:(app.editor.string as NSString).length))
+    try require(app.saveCurrent(interactive:false),"The newer edit saves before the old result arrives")
+    try require(waitUntil(patience,{!app.pollInFlight}),"The queued disk-read result arrives")
+    t.check(app.editor.string == updated && app.loadedText == updated && !app.dirty
+            && (try? String(contentsOf:main,encoding:.utf8)) == updated,
+            "An old background disk read cannot replace a newer saved edit")
+    if let pollDate {app.pollTimer?.fireDate=max(pollDate,Date())}
+
     // 4. Opening a project waits for its folder to answer, then opens it.
     let other=t.folder.appendingPathComponent("Other"),otherMain=other.appendingPathComponent("main.tex")
     try? fm.removeItem(at:other);try fm.createDirectory(at:other,withIntermediateDirectories:true)
