@@ -79,6 +79,7 @@ extension Reconstructor {
     // MARK: The state machine
 
     func classify(_ flow: [FlowItem]) {
+        blankBeforeDisplays = blankLinesBeforeDisplays(flow)
         var i = 0
         var parts: [ParagraphPart] = []
         var paraIndent = false
@@ -87,11 +88,20 @@ extension Reconstructor {
         var prevLine: TextLine?          // last line of the current paragraph's text
         var prevBottom: (page: Int, y: Double, col: Int)?
         var sawContent = false
+        var typedInParagraph = Set<ObjectIdentifier>()   // floats whose placement shows no blank line before them
 
         func flush() {
             guard !parts.isEmpty else { return }
+            // A float that ends its paragraph is written after a blank line, unless its placement says it
+            // was typed inside: on a roomy page the two read the same, and on a full one the blank line
+            // is what lets TeX keep the float right under the text.
+            var trailing: [Element] = []
+            while parts.count > 1, case .float(let f)? = parts.last, floatsInOutput(f), !typedInParagraph.contains(ObjectIdentifier(f)) {
+                trailing.insert(f, at: 0); parts.removeLast()
+            }
             let e = Element(.paragraph(parts: parts, indent: paraIndent, align: paraAlign), page: paraPage, top: paraTop)
             elements.append(e)
+            elements += trailing
             parts = []; prevLine = nil; paraAlign = .justified
         }
         func append(_ l: TextLine) {
@@ -123,6 +133,7 @@ extension Reconstructor {
                 var inFlow = e.isFloat
                 switch e.kind { case .table, .framed: inFlow = true; default: break }
                 if !parts.isEmpty && inFlow {
+                    if floatsInOutput(e), let pl = prevLine, floatTypedInParagraph(e, after: pl) { typedInParagraph.insert(ObjectIdentifier(e)) }
                     parts.append(.float(e))
                 } else {
                     flush()
@@ -171,7 +182,20 @@ extension Reconstructor {
 
                 // Display math.
                 if isDisplayLine(l) {
+                    // A blank line before a display makes it start a new paragraph, and TeX then sets an
+                    // empty line above it: the display sits lower than one that continues the paragraph.
                     let (block, n) = collectDisplay(flow, at: i)
+                    let after = textAfterDisplay(flow, at: i + n, page: l.page, column: l.column)
+                    if case .text? = parts.last, let pl = prevLine {
+                        // On the same page the spacing tells, and when it can't, the document's habit.
+                        // A display that opens a page or column always followed a blank line: TeX never
+                        // breaks a page between a paragraph's text and its display (\predisplaypenalty is
+                        // 10000), only before the empty line that a blank line starts.
+                        let samePlace = pl.page == l.page && pl.column == l.column
+                        let blank = samePlace ? (pl.baseline - l.box.maxY > 1.6 * m.baselineSkip ? true : displayFollowsBlankLine(pl, block, next: after)) : true
+                        if blank == nil { undecidedDisplays.append(block) }
+                        if blank ?? blankBeforeDisplays { flush(); paraIndent = false }
+                    }
                     if parts.isEmpty { paraIndent = false; paraPage = l.page; paraTop = l.box.maxY }
                     parts.append(.display(block))
                     prevLine = nil
@@ -197,7 +221,10 @@ extension Reconstructor {
                 }
 
                 // Code.
-                if isCodeLine(l) && (l.words.count > 0) && !isInsideParagraphLine(l) {
+                // A code block after text has \topsep above it; a typewriter word one line below the
+                // text ends the paragraph.
+                let continues: Bool = { if case .text? = parts.last { return gapAbove > 0 && gapAbove < m.baselineSkip + 0.3 * topsep }; return false }()
+                if isCodeLine(l) && (l.words.count > 0) && !isInsideParagraphLine(l) && !continues {
                     let (code, n) = collectCode(flow, at: i)
                     // Right after text with no blank line in between (no \partopsep): part of the paragraph.
                     if case .text? = parts.last, gapAbove > 0, gapAbove - m.baselineSkip < topsep + 1 {
@@ -242,7 +269,7 @@ extension Reconstructor {
                 var newPara = parts.isEmpty
                 if !newPara {
                     if indented { newPara = true }
-                    else if gapAbove > 1.55 * m.baselineSkip, case .text? = parts.last { newPara = true }
+                    else if gapAbove > 1.55 * m.baselineSkip, case .text? = parts.last, !isLineskipGap(gapAbove, above: prevLine, below: l) { newPara = true }
                     else if case .code? = parts.last, gapAbove - m.baselineSkip > topsep + 1 { newPara = true }
                     else if let pl = prevLine, case .text? = parts.last, !m.raggedRight, !isFullWidth(pl),
                             pl.page == l.page || true {
@@ -330,7 +357,10 @@ extension Reconstructor {
             if l.text.range(of: #"^(Abstract|ABSTRACT)\.?$"#, options: .regularExpression) != nil { break }
             if headingNumber(l) != nil && isHeadingCandidate(l) && l.size < 1.6 * m.size { break }
             if isDisplayLine(l) { break }
-            let centered = isCentered(l) || (l.size > 1.25 * m.size && isFullWidth(l))
+            // A wrapped title's first line can come close to both margins.
+            let (cl, cr) = columnBounds(l)
+            let centeredOnPage = abs((l.left + l.right) / 2 - (cl + cr) / 2) < max(3, 0.02 * (cr - cl))
+            let centered = isCentered(l) || (l.size > 1.25 * m.size && (isFullWidth(l) || centeredOnPage))
             if !centered { break }
             ls.append(l); j += 1
             if ls.count > 14 { break }
@@ -429,7 +459,7 @@ extension Reconstructor {
                 return (0, false)   // handled as a paragraph with a run-in title by the writer
             }
         }
-        if boldFraction(l) <= 0.85 && l.size <= 1.12 * m.size { return (0, false) }
+        if boldFraction(l) <= 0.85 && l.size <= 1.12 * m.size && !(headingNumber(l) != nil && l.size > 1.04 * m.size) { return (0, false) }
         // A heading is short and has space after it.
         var heading = [l]
         var n = 1
@@ -500,6 +530,147 @@ extension Reconstructor {
 
     // MARK: Displays
 
+    /// Whether a display was typed after a blank line, judged by where TeX puts it. The blank line
+    /// starts a paragraph that is empty but for its indent. Before \begin{equation} or \[ that
+    /// empty line is set a \baselineskip below the text and is so short that the display takes the
+    /// short skips; before align or gather amsmath puts it right under the text without interline
+    /// glue, as wide as 0.6\linewidth. The space below the display tells the skips apart as well.
+    /// nil when both placements are as likely (a tall display after a full line, say).
+    func displayFollowsBlankLine(_ pl: TextLine, _ block: DisplayBlock, next: TextLine?) -> Bool? {
+        func baseline(_ row: DisplayRow) -> Double? {
+            guard let S = row.glyphs.map({ $0.size }).max() else { return nil }
+            var counts: [Int: Int] = [:]
+            for g in row.glyphs where g.size > 0.9 * S { counts[Int((g.y * 2).rounded()), default: 0] += 1 }
+            return counts.max { $0.value < $1.value || ($0.value == $1.value && $0.key < $1.key) }.map { Double($0.key) / 2 }
+        }
+        guard let first = block.rows.first, let last = block.rows.last, let top = baseline(first), let bottom = baseline(last) else { return nil }
+        let gs = block.rows.flatMap { $0.glyphs }
+        let h = max(0, first.glyphs.map { $0.box.maxY }.max()! - top)
+        let depth = max(0, bottom - last.glyphs.map { $0.box.minY }.min()!)
+        let d = max(0, pl.baseline - pl.box.minY)
+        let pt = 72.0 / 72.27, size = Double(m.classSize)
+        let skip = size * pt                                      // \abovedisplayskip and \belowdisplayskip
+        let shortBelow = (m.classSize == 10 ? 6 : m.classSize == 11 ? 6.5 : m.classSize == 12 ? 7 : 0.6 * size) * pt
+        let lineskip = pt, B = m.baselineSkip, em = size * pt
+        let left = gs.map { $0.box.minX }.min()!
+        let columnLeft = columnBounds(pl).0
+        let multiRow = block.rows.count > 1
+        func predict(blank: Bool) -> (above: Double, below: Double?) {
+            let short: Bool
+            let above: Double
+            if !blank {
+                short = pl.right + 2 * em < left
+                above = d + (short ? 0 : skip) + max(B - d - h, lineskip) + h
+            } else if multiRow {
+                short = columnLeft + m.parIndent + 0.6 * (columnBounds(pl).1 - columnLeft) + 2 * em < left
+                above = d + (short ? 0 : skip) + max(B - h, lineskip) + h
+            } else {
+                short = columnLeft + m.parIndent + 2 * em < left
+                above = B + (short ? 0 : skip) + max(B - h, lineskip) + h
+            }
+            guard let nl = next else { return (above, nil) }
+            let hn = max(0, nl.box.maxY - nl.baseline)
+            return (above, depth + (short ? shortBelow : skip) + max(B - depth - hn, lineskip) + hn)
+        }
+        func miss(_ p: (above: Double, below: Double?)) -> Double {
+            abs(pl.baseline - top - p.above) + (p.below.flatMap { b in next.map { abs(bottom - $0.baseline - b) } } ?? 0)
+        }
+        // Depths measured from ink can be a point short of TeX's (an inline fraction's), so
+        // placements less than 1.5 bp apart don't decide.
+        let b = predict(blank: true), p = predict(blank: false)
+        let apart = abs(b.above - p.above) + (b.below.flatMap { x in p.below.map { abs(x - $0) } } ?? 0)
+        let blank = miss(b), plain = miss(p)
+        return apart < 1.5 || abs(blank - plain) < 0.5 ? nil : blank < plain
+    }
+
+    /// Whether the writer puts the element in a figure or table environment (it has a caption), which
+    /// TeX floats; without one it is set in place.
+    func floatsInOutput(_ e: Element) -> Bool {
+        switch e.kind {
+        case .figure(let f): return !f.caption.isEmpty
+        case .table(let t): return !t.caption.isEmpty
+        default: return false
+        }
+    }
+
+    /// Whether a float right under a paragraph's last line sits further down than \intextsep puts one
+    /// typed after a blank line. TeX places a float typed inside the paragraph lower on a full page,
+    /// by about a line.
+    func floatTypedInParagraph(_ e: Element, after pl: TextLine) -> Bool {
+        guard let (top, _, page) = floatBox(e), page == pl.page, top < pl.box.minY else { return false }
+        let pt = 72.0 / 72.27
+        let expected = max(0, pl.baseline - pl.box.minY) + (m.classSize >= 12 ? 14 : 12) * pt   // depth + \intextsep
+        let gap = pl.baseline - top
+        return gap > expected + 0.5 * m.baselineSkip && gap < expected + 1.5 * m.baselineSkip
+    }
+
+    /// The box TeX floats for a figure, table or framed box: its top and bottom (y) and page. A caption
+    /// above the content has \abovecaptionskip (10pt) over it inside the box.
+    func floatBox(_ e: Element) -> (top: Double, bottom: Double, page: Int)? {
+        var top = -Double.infinity, bottom = Double.infinity, page = e.page
+        var caption: [TextLine] = [], above = false
+        switch e.kind {
+        case .figure(let f):
+            for r in f.regions { top = max(top, r.box.maxY); bottom = min(bottom, r.box.minY); page = r.page }
+            caption = f.caption; above = f.captionAbove
+        case .table(let t):
+            top = t.box.maxY; bottom = t.box.minY
+            if let l = t.rows.first?.first?.first { page = l.page }
+            caption = t.caption; above = t.captionAbove
+        case .framed(_, let box):
+            top = box.maxY; bottom = box.minY
+        default: return nil
+        }
+        for l in caption { top = max(top, l.box.maxY); bottom = min(bottom, l.baseline) }
+        if !caption.isEmpty && above { top += 10 * 72 / 72.27 }
+        return top > bottom ? (top, bottom, page) : nil
+    }
+
+    /// Whether the space between two lines is TeX's \lineskip rule at work inside one paragraph: when
+    /// tall inline math (a radical over a fraction, say) would leave less than \lineskip between the
+    /// lines, TeX sets them that far apart instead, so their baselines are more than \baselineskip apart.
+    func isLineskipGap(_ gap: Double, above pl: TextLine?, below l: TextLine) -> Bool {
+        guard let pl, pl.page == l.page, pl.column == l.column else { return false }
+        let depth = max(0, pl.baseline - pl.box.minY), height = max(0, l.box.maxY - l.baseline)
+        let apart = depth + height + 72.0 / 72.27
+        return apart > m.baselineSkip && abs(gap - apart) < 1.5
+    }
+
+    /// The paragraph line right after a display, whose distance tells which skip was below it; not
+    /// a heading, list or another display, which bring their own space.
+    func textAfterDisplay(_ flow: [FlowItem], at k: Int, page: Int, column: Int) -> TextLine? {
+        guard k < flow.count, case .line(let nl) = flow[k], nl.page == page, nl.column == column,
+              !isHeadingCandidate(nl), !isDisplayLine(nl), listLabel(nl) == nil else { return nil }
+        return nl
+    }
+
+    /// Whether the displays whose placement tells were typed after a blank line, most of them. When
+    /// none tells, no: a display usually continues its sentence. (The blank lines an author leaves
+    /// before lists are no guide; many leave one there and none before a display.)
+    func blankLinesBeforeDisplays(_ flow: [FlowItem]) -> Bool {
+        var blank = 0, plain = 0
+        let savedRules = consumedRules
+        var k = 1
+        while k < flow.count {
+            guard case .line(let l) = flow[k], case .line(let pl) = flow[k - 1],
+                  isDisplayLine(l), !isDisplayLine(pl), !isHeadingCandidate(pl) else { k += 1; continue }
+            let fresh = flow.compactMap { item -> TextLine? in if case .line(let x) = item, !x.used { return x }; return nil }
+            let (block, n) = collectDisplay(flow, at: k)
+            consumedRules = savedRules
+            for x in fresh { x.used = false }
+            let after = textAfterDisplay(flow, at: k + n, page: l.page, column: l.column)
+            k += n
+            // A display that opens a page or column followed a blank line (see classify).
+            guard pl.page == l.page, pl.column == l.column else { blank += 1; continue }
+            switch displayFollowsBlankLine(pl, block, next: after) {
+            case true?: blank += 1
+            case false?: plain += 1
+            case nil: break
+            }
+        }
+        return blank > plain
+    }
+
     private func collectDisplay(_ flow: [FlowItem], at start: Int) -> (DisplayBlock, Int) {
         guard case .line(let first) = flow[start] else { fatalError() }
         var ls = [first]
@@ -525,6 +696,10 @@ extension Reconstructor {
             if displayish && gap < 1.6 * m.baselineSkip { ls.append(l); j += 1; continue }
             // Pieces of the same formula (limits, denominators) sit tight under it.
             if gap < 0.25 * m.size && mathFraction(l) > 0.3 && indentOf(l) > 2 * m.size { ls.append(l); j += 1; continue }
+            // A short indented line overlapped by the display so far (a numerator beside a big
+            // integral that reaches below it) is part of the same formula, even in upright digits.
+            let reach = ls.map { $0.box.minY }.min()!
+            if l.box.maxY > reach + 0.1 * m.size && l.glyphs.count < 30 && indentOf(l) > 2 * m.size { ls.append(l); j += 1; continue }
             break
         }
         var box = Box.empty
@@ -572,12 +747,19 @@ extension Reconstructor {
             // Limits and scripts are set smaller than the rows they belong to.
             if l.size < 0.9 * displaySize { return false }
             if insideFraction(l) { return false }
+            // A relation in a numerator or denominator: under or over a fraction bar, with the glyphs
+            // beside it close to the bar.
+            func inFraction(_ g: Glyph) -> Bool {
+                rules.contains { r in
+                    guard g.box.midX > r.box.minX, g.box.midX < r.box.maxX else { return false }
+                    let near = gs.filter { $0.box.midX > r.box.minX && $0.box.midX < r.box.maxX && abs($0.y - g.y) < 0.5 }
+                    guard let top = near.map({ $0.box.maxY }).max(), let bottom = near.map({ $0.box.minY }).min() else { return false }
+                    return (top <= r.y && r.y - top < 0.45 * g.size) || (bottom >= r.y && bottom - r.y < 0.45 * g.size)
+                }
+            }
             return gs.contains { g in abs(g.y - l.baseline) < 0.5 && g.size > 0.9 * l.size
-                && (g.text.first.flatMap { Symbols.math[$0] }?.cls == .rel) }
+                && (g.text.first.flatMap { Symbols.math[$0] }?.cls == .rel) && !inFraction(g) }
         }.map { $0.0 }
-        if ProcessInfo.processInfo.environment["PDF2TEX_DEBUG"] != nil {
-            FileHandle.standardError.write("display p\(first.page + 1): lines=\(ls.map { "[\($0.text)] s=\($0.size.fmt()) y=\($0.baseline.fmt())" }) rows=\(rowLines.map { $0.text }) numbers=\(numbers.map { $0.0 })\n".data(using: .utf8)!)
-        }
         var rows: [DisplayRow] = []
         if rowLines.count <= 1 {
             rows = [DisplayRow(glyphs: lineGlyphs.flatMap { $0.1 }, number: numbers.first?.0, alignX: nil)]
@@ -600,7 +782,7 @@ extension Reconstructor {
         }
         for l in ls { l.used = true }
         stats["displays", default: 0] += 1
-        return (DisplayBlock(rows: rows, rules: rules, box: box), j - start)
+        return (DisplayBlock(rows: rows, rules: rules, box: box, page: first.page), j - start)
     }
 
     // MARK: Lists
@@ -611,7 +793,11 @@ extension Reconstructor {
         var stack: [ListBlock] = [root]
         var j = start
         var prev: TextLine?
-        while j < flow.count, case .line(let l) = flow[j] {
+        var end = start   // just past the last line taken
+        while j < flow.count {
+            // A list goes on over a page break: the next page can open with its items, nested ones too.
+            if case .pageEnd = flow[j] { j += 1; continue }
+            guard case .line(let l) = flow[j] else { break }
             if let p = prev, p.page == l.page, p.column == l.column, p.baseline - l.baseline > 2.2 * m.baselineSkip { break }
             if let lb = listLabel(l) {
                 // Level by text position.
@@ -624,20 +810,20 @@ extension Reconstructor {
                 }
                 let rest = l.words.dropFirst().flatMap { Array($0.glyphs) }
                 stack.last!.items.append(ListItem(label: lb.label, lines: [subLine(l, rest)]))
-                prev = l; j += 1
+                prev = l; j += 1; end = j
                 continue
             }
             // Continuation of the current item: starts at an item text position.
             if let level = stack.lastIndex(where: { abs($0.textX - l.left) < 1.6 }), let item = stack[level].items.last {
                 while stack.count > level + 1 { stack.removeLast() }
                 if item.children.isEmpty { item.lines.append(l) } else { break }
-                prev = l; j += 1
+                prev = l; j += 1; end = j
                 continue
             }
             break
         }
         stats["lists", default: 0] += 1
-        return (root, j - start)
+        return (root, end - start)
     }
 
     // MARK: Code

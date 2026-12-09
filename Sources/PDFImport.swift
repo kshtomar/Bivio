@@ -36,7 +36,8 @@ enum PDFImport {
         let staging = parent.appendingPathComponent(".bivio-import-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: staging) }
-        let ocr = try PDFOCR.recognize(pdf, deadline: deadline, cancellation: cancellation)
+        var recognitionFailures: [String] = []
+        let ocr = try PDFOCR.recognize(pdf, deadline: deadline, cancellation: cancellation, failures: &recognitionFailures)
         let ocrFile = staging.appendingPathComponent("ocr.json")
         if !ocr.isEmpty {
             let data = try JSONEncoder().encode(ocr)
@@ -94,7 +95,14 @@ enum PDFImport {
         guard (try? fm.attributesOfItem(atPath: staging.path)[.type]) as? FileAttributeType == .typeDirectory else {
             throw AgentError("UNSAFE_IMPORT_OUTPUT", "The import staging folder was replaced")
         }
-        let report = try validateOutput(output)
+        var report = try validateOutput(output)
+        if !recognitionFailures.isEmpty {
+            // The helper sees only what recognition found, so on its own it reports such a page as
+            // having no text. Say that recognition failed there, and why.
+            report["warnings"] = (report["warnings"] as? [String] ?? []) + recognitionFailures.map { "Text recognition failed on \($0)" }
+            report["ocrFailures"] = recognitionFailures
+            try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: output.appendingPathComponent("import-report.json"))
+        }
         let settings = output.appendingPathComponent(".bivio", isDirectory: true)
         try fm.createDirectory(at: settings, withIntermediateDirectories: false)
         try JSONSerialization.data(withJSONObject: ["main": "main.tex", "engine": "builtin"]).write(to: settings.appendingPathComponent("project.json"))

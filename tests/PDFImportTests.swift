@@ -61,7 +61,7 @@ func compareImportedPDFs(_ a: URL, _ b: URL, tex: URL, folder: URL) throws -> [S
 
 let pdfImportQualityMinima: [(String, Double)] = [
             ("rawWordSimilarity", 0.90), ("pageWordSimilarity", 0.75),
-            ("sizeAgreement", 0.90), ("styleAgreement", 0.95), ("mathSimilarity", 0.85), ("mathAlignedInkF1", 0.50),
+            ("sizeAgreement", 0.90), ("styleAgreement", 0.95), ("mathSimilarity", 0.85), ("mathAlignedInkF1", 0.95),
             ("sourceTextCoverage", 0.90), ("positionWithin2pt", 0.50),
             ("imagePixelSimilarity", 0.99), ("vectorPathCountRatio", 0.75), ("visualInkF1", 0.50)
         ]
@@ -69,7 +69,7 @@ let pdfImportQualityMinima: [(String, Double)] = [
 /// The bundled compiler with TikZ installed the way the Install bar installs it, into a scratch
 /// cache: the app's own cache doesn't ship TikZ, so an imported drawing asks for it once.
 /// Uses the network (Tectonic's bundle).
-func pdfImportCompiler(_ t: TestReport) throws -> Compiler {
+func pdfImportCompiler(_ t: TestReport, extra: [String] = []) throws -> Compiler {
     let root = t.folder.appendingPathComponent("tikz-cache")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let cache = try scratchCache(in: root)
@@ -78,8 +78,10 @@ func pdfImportCompiler(_ t: TestReport) throws -> Compiler {
     let catalog = try PackageCatalog(url: Bundle.main.resourceURL!.appendingPathComponent("PackageCatalog.json"))
     let installer = PackageInstaller(catalog: catalog, inventory: PackageInventory(cache: cache, packageFolder: folder),
                                      compiler: compiler, scratch: root.appendingPathComponent("installs"))
-    let outcome = installer.install(file: "tikz.sty")
-    try require(outcome.ok, "TikZ did not install into the test cache: \(outcome.message)")
+    for file in ["tikz.sty"] + extra {
+        let outcome = installer.install(file: file)
+        try require(outcome.ok, "\(file) did not install into the test cache: \(outcome.message)")
+    }
     t.pass("TikZ installs through Bivio's package installer, as the Install bar does")
     return compiler
 }

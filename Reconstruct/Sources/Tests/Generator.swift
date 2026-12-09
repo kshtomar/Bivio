@@ -15,6 +15,21 @@ struct SeededRandom {
 }
 
 enum DocumentGenerator {
+    /// Reconstruct/Tests/corpus/corpusmeta.sty, for documents generated outside the repository: it
+    /// records the packages a document names in its PDF Info dictionary (pdfTeX, XeTeX, LuaTeX).
+    static let corpusMetaStyle = """
+    \\NeedsTeXFormat{LaTeX2e}
+    \\ProvidesPackage{corpusmeta}[2026/12/05 Records a document's packages in its PDF metadata]
+    \\RequirePackage{iftex}
+    \\newcommand\\corpus@write[1]{%
+      \\ifPDFTeX \\pdfinfo{/Packages (#1)}%
+      \\else\\ifLuaTeX \\pdfextension info{/Packages (#1)}%
+      \\else \\special{pdf:docinfo << /Packages (#1) >>}\\fi\\fi}
+    \\newcommand\\RecordPackages[1]{\\AtBeginDocument{\\corpus@write{#1}}}
+    \\endinput
+
+    """
+
     static let words = """
     the of and a to in is was that for on as with by at from this which be are an it or not have has
     model system data method result value function equation measure process structure surface layer
@@ -100,7 +115,7 @@ enum DocumentGenerator {
             let x = Double(i % 3) * 2.5 + (i / 3 == 1 ? 1.2 : 0), y = Double(i / 3) * -2.0
             pos.append((x, y))
             let shape = r.pick(["circle", "circle", "rectangle"])
-            s += "  \\node[draw, \(shape), minimum size=0.9cm] (v\(i)) at (\(x.fmt(1)),\(y.fmt(1))) {$v_{\(i)}$};\n"
+            s += "  \\node[draw, \(shape), minimum size=0.9cm] (v\(i)) at (\(String(format: "%.1f", x)),\(String(format: "%.1f", y))) {$v_{\(i)}$};\n"
         }
         for i in 1..<n {
             let j = r.int(0...(i - 1))

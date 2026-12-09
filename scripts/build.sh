@@ -34,7 +34,7 @@ if [ "$(cat "$CLANG_MODULE_CACHE_PATH/.path" 2>/dev/null)" != "$CLANG_MODULE_CAC
     rm -rf "$CLANG_MODULE_CACHE_PATH"; mkdir -p "$CLANG_MODULE_CACHE_PATH"
     printf '%s' "$CLANG_MODULE_CACHE_PATH" > "$CLANG_MODULE_CACHE_PATH/.path"
 fi
-swiftc -swift-version 5 "${BIVIO_SWIFT_OPTIMIZATION:--O}" -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift Reconstruct/Sources/Core/OCRData.swift -o "$APP/Contents/MacOS/Bivio"
+swiftc -swift-version 5 "${BIVIO_SWIFT_OPTIMIZATION:--O}" -target arm64-apple-macosx14.0 -framework AppKit -framework PDFKit -framework UniformTypeIdentifiers Sources/*.swift tests/*.swift Reconstruct/Sources/Core/OCRData.swift Reconstruct/Sources/Tests/Generator.swift Reconstruct/Sources/Tests/Assets.swift -o "$APP/Contents/MacOS/Bivio"
 # The PDF parser is isolated from the editor and linked to its pinned, bundled PDFium.
 RECONSTRUCT_OUT="$RES/Reconstruct" ./Reconstruct/build.sh --tool-only
 clang -O2 -mmacosx-version-min=14.0 -DSYNCTEX_STANDALONE -I Vendor/SyncTeX Vendor/SyncTeX/synctex_main.c Vendor/SyncTeX/synctex_parser.c Vendor/SyncTeX/synctex_parser_utils.c -lz -o "$RES/synctex"
@@ -104,8 +104,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Bivio</string>
 <key>CFBundleDisplayName</key><string>Bivio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.4</string>
-<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleShortVersionString</key><string>0.6.0</string>
+<key>CFBundleVersion</key><string>19</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>

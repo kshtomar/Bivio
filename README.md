@@ -143,7 +143,7 @@ Bivio knows the arguments of common LaTeX and amsmath commands, of commands defi
 
 ## License
 
-Bivio is released under the MIT License; see `LICENSE`. It bundles Tectonic, TeX Live files, SyncTeX and Detexify's symbol data, each under its own license; see `THIRD-PARTY-NOTICES.md`.
+Bivio is released under the MIT License; see `LICENSE`. It bundles Tectonic, TeX Live files, SyncTeX, PDFium and Detexify's symbol data, each under its own license; see `THIRD-PARTY-NOTICES.md`.
 
 ### Reconstruct editable LaTeX from a PDF
 
@@ -157,8 +157,8 @@ are generated to stand in for editable text or drawings.
 Import runs offline in an isolated process, never overwrites an existing project, and leaves the
 input PDF in place. The accepted input limit is an unlocked PDF up to 128 MB and 2000 pages.
 If you edit or switch projects during reconstruction, the result stays on disk without replacing
-your current work. Packages are not downloaded during import; missing packages use the normal
-Install workflow. Package metadata is optional; the preferred Info key is `BivioPackages`.
+your current work. Packages are not downloaded during import: missing ones, TikZ for drawings
+among them, are offered on the Install bar. Package metadata is optional; the preferred Info key is `BivioPackages`.
 PDFium integrates with CoreGraphics/ImageIO and Bivio's existing PDFKit preview. See
 [reconstruction details](Reconstruct/README.md) for metadata conventions and limitations.
 

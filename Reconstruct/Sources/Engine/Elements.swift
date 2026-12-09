@@ -12,7 +12,8 @@ final class DisplayBlock {
     var rows: [DisplayRow]
     var rules: [Rule]
     var box: Box
-    init(rows: [DisplayRow], rules: [Rule], box: Box) { self.rows = rows; self.rules = rules; self.box = box }
+    var page: Int
+    init(rows: [DisplayRow], rules: [Rule], box: Box, page: Int) { self.rows = rows; self.rules = rules; self.box = box; self.page = page }
 }
 
 final class ListItem {

@@ -7,11 +7,18 @@ import CoreText
 /// in the native orchestration stage and pass only recognized text/rectangles to that parser.
 enum PDFOCR {
     static func recognize(_ document: PDFDocument, deadline: Date, cancellation: PDFImportCancellation?) throws -> [PDFOCRPage] {
+        var failures: [String] = []
+        return try recognize(document, deadline: deadline, cancellation: cancellation, failures: &failures)
+    }
+    /// failures gets one entry per page recognition couldn't read, with the reason ("page 2: …").
+    /// A page it read and found no text on is not one.
+    static func recognize(_ document: PDFDocument, deadline: Date, cancellation: PDFImportCancellation?, failures: inout [String]) throws -> [PDFOCRPage] {
         var pages: [PDFOCRPage] = [], characters = 0
         for index in 0..<document.pageCount {
             guard cancellation?.cancelled != true else { throw AgentError("IMPORT_CANCELLED", "PDF import was cancelled") }
             guard Date() < deadline else { throw AgentError("IMPORT_TIMEOUT", "PDF text recognition exceeded its time limit") }
-            guard let page = document.page(at: index), page.numberOfCharacters == 0, let image = renderForRecognition(page) else { continue }
+            guard let page = document.page(at: index), page.numberOfCharacters == 0 else { continue }
+            guard let image = renderForRecognition(page) else { failures.append("page \(index + 1): it couldn't be drawn for recognition"); continue }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate; request.usesLanguageCorrection = true
             request.automaticallyDetectsLanguage = true
@@ -24,6 +31,7 @@ enum PDFOCR {
             catch {
                 if cancellation?.cancelled == true { throw AgentError("IMPORT_CANCELLED", "PDF import was cancelled") }
                 if Date() >= deadline { throw AgentError("IMPORT_TIMEOUT", "PDF text recognition exceeded its time limit") }
+                failures.append("page \(index + 1): \(error.localizedDescription)")
                 continue
             }
             var lines: [PDFOCRLine] = (request.results ?? []).prefix(10000).compactMap { observation in

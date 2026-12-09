@@ -70,7 +70,7 @@ struct PageImage {
     var rect: Box             // where it is drawn on the page
     var rotated: Bool
     var pixelWidth: Int, pixelHeight: Int
-    var data: Data            // an encoded file: JPEG as embedded, otherwise PNG
+    var data: Data            // lossless PNG of decoded pixels, including masks and Decode transforms
     var fileExtension: String // "jpg" or "png"
     var hash: String          // of the decoded pixels, to recognise repeats
     var order: Int

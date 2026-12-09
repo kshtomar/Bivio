@@ -449,6 +449,12 @@ final class DocumentLayout {
                 guard c.box.maxX >= m.box.minX - 1.2 * m.size && c.box.minX <= m.box.maxX + 1.2 * m.size else { continue }
                 // A real line of small text (footnotes) is far below; captions are not scripts either.
                 if c.glyphs.count > 12 && !smaller { continue }
+                // A script follows its base: a piece of formula right over or under the line's words
+                // (a denominator hanging above the next line) belongs elsewhere.
+                if c.glyphs.contains(where: { isMathGlyph($0) }) && m.glyphs.contains(where: { g in
+                    !isMathGlyph(g) && abs(g.y - m.y) < 0.1 * m.size
+                        && min(g.box.maxX, c.box.maxX) - max(g.box.minX, c.box.minX) > 0.2 * c.size
+                        && (c.box.minY > g.box.maxY - 0.5 || c.box.maxY < g.box.minY + 0.5) }) { continue }
                 // Most of the script's ink must lie in the main line's band (from below the baseline to
                 // above the capitals); a radical sign hangs from its origin, so the origin alone misleads.
                 let bandLo = m.y - 0.45 * m.size, bandHi = m.y + 0.95 * m.size
@@ -460,11 +466,62 @@ final class DocumentLayout {
             }
             if let b = best { attachedTo[i] = b.0 }
         }
-        if ProcessInfo.processInfo.environment["PDF2TEX_LINES"] != nil {
-            for (i, c) in parts.enumerated() where c.glyphs.count < 8 {
-                let t = c.glyphs.map { $0.text }.joined()
-                FileHandle.standardError.write("cluster '\(t)' y=\(c.y.fmt()) size=\(c.size.fmt()) box=\(c.box.minY.fmt())..\(c.box.maxY.fmt()) → \(attachedTo[i].map { String(parts[$0].glyphs.map { $0.text }.joined().prefix(20)) + " y=" + parts[$0].y.fmt() } ?? "none")\n".data(using: .utf8)!)
+        /// Whether following attachments from j arrives at i (attaching i to j would close a loop).
+        func leadsTo(_ j: Int, _ i: Int) -> Bool {
+            var k = j, n = 0
+            while n <= parts.count { if k == i { return true }; guard let a = attachedTo[k] else { return false }; k = a; n += 1 }
+            return true
+        }
+        /// The vertical gap between a piece and the nearest of the glyphs that overlap it horizontally.
+        func inkGap(_ c: Cluster, _ gs: [Glyph], reach: Double) -> Double? {
+            gs.filter { $0.box.maxX > c.box.minX - reach && $0.box.minX < c.box.maxX + reach }
+                .map { g in max(0, c.box.minY - g.box.maxY, g.box.minY - c.box.maxY) }.min()
+        }
+        // Small formula pieces that hang further than a line from their baseline (nested fractions
+        // and scripts in running text) join the nearest line that overlaps them horizontally.
+        // A digit or two in a small size (the bottom of a nested fraction) joins the piece of formula
+        // nearest to it.
+        let typical = mode(parts.filter { $0.glyphs.count >= 8 }.map { $0.size }, step: 0.1) ?? 10
+        for (i, c) in parts.enumerated() where attachedTo[i] == nil && c.glyphs.count <= 2 && c.size < 0.7 * typical
+            && !c.glyphs.contains(where: { isMathGlyph($0) }) {
+            var best: (Int, Double)?
+            for (j, p) in parts.enumerated() where j != i && p.column == c.column {
+                for g in p.glyphs where isMathGlyph(g) {
+                    let dx = abs(g.box.midX - c.box.midX), dy = abs(g.y - c.y)
+                    guard dx < 1.5 * typical, dy < 1.2 * typical else { continue }
+                    if best == nil || hypot(dx, dy) < best!.1 { best = (j, hypot(dx, dy)) }
+                }
             }
+            if let b = best, !leadsTo(b.0, i) { attachedTo[i] = b.0 }
+        }
+        for (i, c) in parts.enumerated() where attachedTo[i] == nil && c.glyphs.count <= 16 && c.glyphs.contains(where: { isMathGlyph($0) }) {
+            var best: (Int, Double, Bool)?      // line, score, formula ink nearest
+            for (j, m) in parts.enumerated() where j != i && attachedTo[j] == nil && m.column == c.column && m.glyphs.count >= 4 {
+                let dy = abs(c.y - m.y)
+                // Small pieces, or big operators and delimiters (whose glyph size says nothing of their height).
+                let big = c.glyphs.allSatisfy { style($0).math == .bigSymbols || $0.piece }
+                guard c.size <= 0.78 * m.size || (big && c.box.minY < m.y + m.size && c.box.maxY > m.y - 0.5 * m.size), dy < 2.0 * m.size,
+                      c.box.minX >= m.box.minX - 0.5 * m.size, c.box.maxX <= m.box.maxX + 0.5 * m.size else { continue }
+                // The nearest ink above or below the piece decides (a limit hangs under its operator,
+                // closer to it than to a table row below), then the nearest baseline.
+                let gap = inkGap(c, m.glyphs, reach: 0.3 * m.size)
+                let score = (gap ?? m.size) + 0.01 * dy
+                let mathInk = gap != nil && inkGap(c, m.glyphs.filter { isMathGlyph($0) }, reach: 0.3 * m.size) == gap
+                if best == nil || score < best!.1 { best = (j, score, mathInk) }
+            }
+            // A piece of formula nearer to other formula ink (its operator, the numerator over it) than
+            // to a line of prose goes with the formula, even a cluster of its own.
+            // Only a piece set smaller than the text (a whole row of a display is not one), or a big
+            // operator or delimiter.
+            let big = c.glyphs.allSatisfy { style($0).math == .bigSymbols || $0.piece }
+            let formula = parts.indices.filter { j in j != i && parts[j].column == c.column && !leadsTo(j, i) }
+                .compactMap { j in inkGap(c, parts[j].glyphs.filter { isMathGlyph($0) }, reach: 0.2 * c.size).map { (j, $0) } }
+                .min { $0.1 < $1.1 }
+            if big || c.size < 0.85 * typical, let f = formula, f.1 < 1.2 * c.size,
+               best == nil || f.1 + 0.5 < best!.1 || (!best!.2 && f.0 != best!.0) {
+                best = (f.0, f.1, true)
+            }
+            if let b = best, !leadsTo(b.0, i) { attachedTo[i] = b.0 }
         }
         // Resolve chains (a script attached to a script).
         func root(_ i: Int) -> Int { var i = i; var n = 0; while let a = attachedTo[i], n < 10 { i = a; n += 1 }; return i }

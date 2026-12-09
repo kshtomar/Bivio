@@ -3,6 +3,23 @@ import PDFKit
 
 func runPDFImportOCRTests(_ t: TestReport) throws {
     let fm = FileManager.default, compiler = bundledCompiler()
+    // A page recognition can't read is reported with the reason, not taken for a page without text
+    // (the import adds it to the report's warnings). A zero-size page can't be drawn for Vision.
+    // First, so that a slow Vision can't keep this check from running.
+    let objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                   "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 0 0] /Contents 4 0 R /Resources << >> >>",
+                   "<< /Length 0 >>\nstream\n\nendstream"]
+    var zeroPage = "%PDF-1.4\n", offsets: [Int] = []
+    for (i, object) in objects.enumerated() { offsets.append(zeroPage.utf8.count); zeroPage += "\(i + 1) 0 obj\n\(object)\nendobj\n" }
+    let xref = zeroPage.utf8.count
+    zeroPage += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + offsets.map { String(format: "%010d 00000 n \n", $0) }.joined()
+    zeroPage += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+    var failures: [String] = []
+    if let zero = PDFDocument(data: Data(zeroPage.utf8)) {
+        let pages = try PDFOCR.recognize(zero, deadline: Date().addingTimeInterval(60), cancellation: nil, failures: &failures)
+        t.check(pages.isEmpty && failures == ["page 1: it couldn't be drawn for recognition"], "a page recognition can't read is reported with the reason (\(failures))")
+    } else { t.fail("PDFKit didn't open the zero-size page") }
+
     let original = t.folder.appendingPathComponent("original")
     try fm.createDirectory(at: original, withIntermediateDirectories: true)
     let main = original.appendingPathComponent("main.tex")
@@ -42,7 +59,8 @@ func runPDFImportOCRTests(_ t: TestReport) throws {
     let imported = try PDFImport.run(input: scan, destination: t.folder.appendingPathComponent("reconstructed"))
     let recovered = imported.project.appendingPathComponent("main.tex")
     let tex = try String(contentsOf: recovered, encoding: .utf8)
-    t.check(imported.report["ocrPages"] as? [Int] == [1], "native Vision text reaches the strict reconstruction helper")
+    let reached = imported.report["ocrPages"] as? [Int] == [1]
+    t.check(reached, "native Vision text reaches the strict reconstruction helper" + (reached ? "" : " (import warnings: \(imported.report["warnings"] as? [String] ?? []))"))
     t.check(tex.contains("Scanned") && tex.contains("editable") && tex.contains("familiar"), "scanned prose becomes real editable text")
     t.check(!tex.contains("\\includegraphics"), "the scan is not substituted for editable text as a page image")
     t.check((try? fm.contentsOfDirectory(atPath: imported.project.appendingPathComponent("images").path).count) == 1, "embedded scan is retained as a separate reference asset")

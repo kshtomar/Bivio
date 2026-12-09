@@ -32,6 +32,8 @@ let testSuites: [TestSuite] = [
     TestSuite(name:"pdf-import-mutations",file:"tests/PDFImportMutationTests.swift",covers:["Sources/PDFImport.swift","Reconstruct/Sources/Compare/"],kind:.headless(runPDFImportMutationTests)),
     TestSuite(name:"pdf-import-safety",file:"tests/PDFImportSafetyTests.swift",covers:["Sources/PDFImport.swift","Reconstruct/Sources/Engine/Metadata.swift","Reconstruct/Sources/Tool/"],kind:.headless(runPDFImportSafetyTests)),
     TestSuite(name:"pdf-import-ui",file:"tests/PDFImportUITests.swift",covers:["Sources/PDFImport.swift","Sources/App.swift","Sources/AgentAPI.swift"],kind:.window(runPDFImportUITests)),
+    TestSuite(name:"pdf-import-layout",file:"tests/PDFImportLayoutTests.swift",covers:["Sources/PDFImport.swift","Reconstruct/","tests/PDFImportTests.swift"],kind:.headless(runPDFImportLayoutTests)),
+    TestSuite(name:"pdf-import-varied",file:"tests/PDFImportVariedTests.swift",covers:["Sources/PDFImport.swift","Reconstruct/","tests/PDFImportTests.swift"],kind:.headless(runPDFImportVariedTests)),
     TestSuite(name:"pdf-import",file:"tests/PDFImportTests.swift",covers:["Sources/PDFImport.swift","Reconstruct/","Vendor/PDFium/"],kind:.headless(runPDFImportTests)),
     TestSuite(name:"one-copy",file:"tests/SingleCopyTests.swift",covers:["Sources/SingleCopy.swift","Sources/App.swift"],kind:.window(runSingleCopyTests)),
     TestSuite(name:"stalled-folders",file:"tests/StalledFolderTests.swift",covers:["Sources/FolderProbe.swift","Sources/App.swift"],kind:.window(runStalledFolderTests)),

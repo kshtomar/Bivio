@@ -30,7 +30,6 @@ extension Reconstructor {
         var appendixStarted = false
         var lastWasHeading = false
         for (k, e) in elements.enumerated() {
-            inline.currentPage = e.page
             switch e.kind {
             case .title(let title, let authors, let date):
                 titleLatex = (render(title, joined: " \\\\ ", inContext: true),

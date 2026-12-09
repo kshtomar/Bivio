@@ -32,7 +32,11 @@ final class Reconstructor {
     var titleElement: Element?
     var equationCounter = 0
     var footnoteRuleY: [Int: Double] = [:]
+    var footnoteSpan: [Int: (top: Double, bottom: Double)] = [:]   // page → first and last footnote baselines
     var consumedRules: [Int: Set<Int>] = [:]     // page → indices of rules used up
+    var blankBeforeDisplays = false              // what the clear cases show, for the unclear ones
+    var undecidedDisplays: [DisplayBlock] = []
+    var textBlockMemo: (top: Double, height: Double)?   // see textBlock (it reads every page)    // displays neither placement nor page tells, settled by page breaks
     var headingStyles: [String: Int] = [:]       // font style key → level
     var bibLabels: [String: String] = [:]        // "[3]" → key
     var stats: [String: Int] = [:]

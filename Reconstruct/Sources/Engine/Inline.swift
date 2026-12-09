@@ -107,7 +107,10 @@ final class InlineRenderer {
         return .text
     }
 
-    private func kindIsMath(_ g: Glyph, _ line: TextLine) -> Bool { layout.isMathGlyph(g) }
+    /// A math-font glyph, or an operator (a raised + in an exponent is set in the text font).
+    private func kindIsMath(_ g: Glyph, _ line: TextLine) -> Bool {
+        layout.isMathGlyph(g) || (g.text.first.map { InlineRenderer.operatorChars.contains($0) } ?? false)
+    }
 
     static func isGreek(_ c: Character) -> Bool {
         guard let v = c.unicodeScalars.first?.value else { return false }
@@ -185,7 +188,7 @@ final class InlineRenderer {
         case math(String, Bool)           // latex, attached to the previous word (no space before)
         case space
         case join                          // no space (hyphenation removed)
-        case mark(String, Glyph)
+        case mark(String, Glyph, Int)     // text, first glyph, page of its line
     }
 
     private func textStyle(_ g: Glyph) -> TextStyle {
@@ -237,6 +240,15 @@ final class InlineRenderer {
                     if lone && gs[i].text.first?.isLetter == true { kinds[i] = .math }
                 }
             }
+        }
+        // Glyphs stacked over and under a fraction bar on the math axis are one formula, upright
+        // function names in a numerator (\log) included.
+        for r in rules where r.horizontal && r.length < 0.5 * max(line.width, 1)
+            && abs(r.y - (line.baseline + 0.25 * line.size)) < 0.15 * line.size {
+            let over = gs.indices.filter { gs[$0].box.midX > r.box.minX && gs[$0].box.midX < r.box.maxX }
+            let above = over.filter { gs[$0].box.minY >= r.y - 0.3 }, below = over.filter { gs[$0].box.maxY <= r.y + 0.3 }
+            guard !above.isEmpty, !below.isEmpty, above.count + below.count == over.count else { continue }
+            for i in over { kinds[i] = .math }
         }
         // Grow math runs over neutral glyphs.
         var inMath = kinds.map { $0 == .math }
@@ -312,7 +324,22 @@ final class InlineRenderer {
                 while e + 1 < gs.count && inMath[e + 1] { e += 1 }
                 let run = Array(gs[k...e])
                 let box = run.reduce(Box.empty) { $0.union($1.box) }.expanded(1.0)
-                let rs = rules.filter { box.contains($0.box, tolerance: 0.5) && $0.horizontal && $0.length < box.width + 2 }
+                let radicals = run.filter { $0.text == "√" }
+                let rs = rules.filter { r in
+                    guard r.horizontal else { return false }
+                    if box.contains(r.box, tolerance: 0.5) { return r.length < box.width + 2 }
+                    // A fraction bar is as wide as its numerator's or denominator's box, which can reach
+                    // past their ink: to a radical bar's end, or a nested fraction's null delimiter space.
+                    let pad = 0.25 * line.size
+                    if r.box.minX >= box.minX - pad, r.box.maxX <= box.maxX + pad, r.box.minY >= box.minY - 0.5, r.box.maxY <= box.maxY + 0.5 {
+                        let over = run.filter { $0.box.midX > r.box.minX && $0.box.midX < r.box.maxX }
+                        if over.contains(where: { $0.box.minY >= r.y - 0.3 }) && over.contains(where: { $0.box.maxY <= r.y + 0.3 }) { return true }
+                    }
+                    // A radical's bar spans the radicand's advance box, with a fraction's null delimiter
+                    // space, so it can end a little past the last glyph's ink.
+                    return radicals.contains { g in abs(g.box.maxX - r.box.minX) < 2.2 && abs(g.box.maxY - r.box.maxY) < 2.2 }
+                        && r.box.maxX <= box.maxX + 0.3 * line.size && r.box.minY >= box.minY - 0.5 && r.box.maxY <= box.maxY + 0.5
+                }
                 let latex = math.latex(glyphs: run, rules: rs, display: false, baseline: line.baseline, size: line.size)
                 // A space inside a math run between words stays inside; the token is glued to the left.
                 tokens.append(.math(latex, !startsWord))
@@ -328,7 +355,7 @@ final class InlineRenderer {
                 var e = k
                 while e + 1 < gs.count && kinds[e + 1] == .mark && wordOf[e + 1] == wordOf[k] { e += 1 }
                 let markText = gs[k...e].map { $0.text }.joined()
-                tokens.append(.mark(markText, gs[k]))
+                tokens.append(.mark(markText, gs[k], line.page))
                 k = e + 1
                 continue
             }
@@ -404,8 +431,10 @@ final class InlineRenderer {
                 if latex.isEmpty { i += 1; continue }
                 out += "$" + latex + "$"
                 i += 1
-            case .mark(let m, let g):
-                if let idx = footnotes.firstIndex(where: { !$0.used && $0.page == pageOf(g) && $0.mark == m }) {
+            case .mark(let m, _, let page):
+                // The footnote on the mark's page; TeX can also carry it over to the next page.
+                if let idx = footnotes.firstIndex(where: { !$0.used && $0.page == page && $0.mark == m })
+                    ?? footnotes.firstIndex(where: { !$0.used && $0.page == page + 1 && $0.mark == m }) {
                     footnotes[idx].used = true
                     if out.hasSuffix(" ") { out.removeLast() }
                     out += "\\footnote{\(footnotes[idx].latex)}"
@@ -454,11 +483,6 @@ final class InlineRenderer {
         return out.trimmingCharacters(in: .whitespaces)
     }
 
-    private func pageOf(_ g: Glyph) -> Int {
-        // Glyph order is per page; the renderer is driven page by page, so the caller sets this.
-        currentPage
-    }
-    var currentPage = 0
 
     static func urlEscape(_ s: String) -> String {
         s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "#", with: "\\#")

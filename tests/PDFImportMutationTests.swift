@@ -63,7 +63,8 @@ func runPDFImportMutationTests(_ t: TestReport) throws {
         try require(compiled.success, "Math mutation \(name) must compile")
         let comparison = try compareImportedPDFs(first.pdf!, compiled.pdf!, tex: file, folder: dir)
         let metrics = comparison["metrics"] as! [String: Double]
-        t.check(metrics["mathAlignedInkF1", default: 1] < 0.95, "planted \(name) bug detected by mathAlignedInkF1")
+        let minimum = pdfImportQualityMinima.first { $0.0 == "mathAlignedInkF1" }!.1
+        t.check(metrics["mathAlignedInkF1", default: 1] < minimum, "planted \(name) bug detected by the corpus mathAlignedInkF1 gate")
         evidence.append(["mutation": name, "metric": "mathAlignedInkF1", "value": metrics["mathAlignedInkF1"] ?? -1, "comparison": comparison])
     }
 

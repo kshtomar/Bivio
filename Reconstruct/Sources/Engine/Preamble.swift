@@ -203,29 +203,8 @@ extension Reconstructor {
         let topskip = Double(mtr.classSize <= 10 ? 10 : mtr.classSize) * 72 / 72.27   // in bp
         // y of the top of the text block, from the first baselines of the pages.
         let bodyTop = mtr.top + topskip
-        // The bottom of the text block: from the page numbers (the standard classes' \footskip is
-        // 30pt), unless an ordinary line sits lower; otherwise from the lowest ordinary line.
-        var ordinary: Double?
-        for p in pages {
-            let ys = p.lines.filter { abs($0.size - mtr.size) < 0.5 && $0.glyphs.count >= 3 && !$0.glyphs.contains { layout.style($0).math == .bigSymbols } }
-                .map { $0.baseline }
-            if let b = ys.min() { ordinary = min(ordinary ?? b, b) }
-        }
         let footers = pages.compactMap { $0.footer.first?.baseline }
-        var bottomY: Double
-        var footskip: Double?
-        if !footers.isEmpty {
-            let footerY = median(footers)
-            bottomY = footerY + 30 * 72 / 72.27
-            if let o = ordinary, o < bottomY - 1 { bottomY = o }
-            footskip = bottomY - footerY
-        } else {
-            bottomY = ordinary ?? mtr.bottom
-            // Graphics can be much lower than the last line of prose on sparse pages.
-            for region in pages.flatMap({ $0.regions }) {
-                bottomY = min(bottomY, region.box.minY - 2 * mtr.baselineSkip)
-            }
-        }
+        let (bottomY, footskip) = measuredTextBottom()
         var textHeight = bodyTop - bottomY
         textHeight = max(textHeight, 5 * mtr.baselineSkip)
         var o: [String] = []
@@ -257,6 +236,32 @@ extension Reconstructor {
         }
         if mtr.twoColumn { o.append("columnsep=\(mtr.columnSep.fmt(2))bp") }
         return "\\usepackage[\(o.joined(separator: ","))]{geometry}"
+    }
+
+    /// The bottom of the text block (y): from the page numbers (the standard classes' \footskip is
+    /// 30pt), unless an ordinary line sits lower; otherwise from the lowest ordinary line. And the
+    /// \footskip that gives, when the page numbers tell.
+    func measuredTextBottom() -> (y: Double, footskip: Double?) {
+        let mtr = layout.metrics, pages = layout.pages
+        var ordinary: Double?
+        for p in pages {
+            let ys = p.lines.filter { abs($0.size - mtr.size) < 0.5 && $0.glyphs.count >= 3 && !$0.glyphs.contains { layout.style($0).math == .bigSymbols } }
+                .map { $0.baseline }
+            if let b = ys.min() { ordinary = min(ordinary ?? b, b) }
+        }
+        let footers = pages.compactMap { $0.footer.first?.baseline }
+        if !footers.isEmpty {
+            let footerY = median(footers)
+            var bottomY = footerY + 30 * 72 / 72.27
+            if let o = ordinary, o < bottomY - 1 { bottomY = o }
+            return (bottomY, bottomY - footerY)
+        }
+        var bottomY = ordinary ?? mtr.bottom
+        // Graphics can be much lower than the last line of prose on sparse pages.
+        for region in pages.flatMap({ $0.regions }) {
+            bottomY = min(bottomY, region.box.minY - 2 * mtr.baselineSkip)
+        }
+        return (bottomY, nil)
     }
 
     /// A length written in a round unit when the measurement (in bp) is within 0.12 bp of one:
@@ -325,6 +330,9 @@ extension Reconstructor {
             case .ecFonts: pkgs.append("\\usepackage[T1]{fontenc}")
             case .latinModern:
                 if engine == "pdflatex" { pkgs.append("\\usepackage[T1]{fontenc}"); pkgs.append("\\usepackage{lmodern}") }
+                // XeLaTeX and LuaLaTeX set Latin Modern text by default, with Computer Modern math;
+                // Latin Modern math fonts mean the lmodern package was loaded.
+                else if mathFonts.keys.contains(where: { $0.uppercased().hasPrefix("LMMATH") }) { pkgs.append("\\usepackage{lmodern}") }
             case .times:
                 if gyre { pkgs.append("\\usepackage{tgtermes}") }
                 else if mathFamilies["times"] != nil && !mathFonts.keys.contains(where: { $0.uppercased().hasPrefix("STANDARDSYM") }) { pkgs.append("\\usepackage{newtxtext,newtxmath}") }

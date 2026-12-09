@@ -35,10 +35,13 @@ final class MathBuilder {
 
     /// The main baseline and size of the formula being built, when the caller knows them (the line's).
     private var hint: (baseline: Double, size: Double)?
+    /// The formula's text size: smaller glyphs are in script style, where TeX adds no medium or thick space.
+    private var topSize = 10.0
 
     /// LaTeX for the glyphs and rules of one formula (without the $…$ or environment).
     func latex(glyphs: [Glyph], rules: [Rule], display: Bool, baseline: Double? = nil, size: Double? = nil) -> String {
         if let b = baseline, let s = size { hint = (b, s) } else { hint = nil }
+        topSize = size ?? glyphs.map { $0.size }.max() ?? 10
         defer { hint = nil }
         let items = glyphs.map { g -> MItem in
             let st = layout.style(g)
@@ -129,8 +132,21 @@ final class MathBuilder {
             let taken = Set(num + den)
             func rulesIn(_ idx: [Int]) -> [Box] {
                 guard !idx.isEmpty else { return [] }
-                let b = idx.reduce(Box.empty) { $0.union(items[$1].box) }
-                return rules.filter { b.expanded(0.5).contains($0) }
+                var b = idx.reduce(Box.empty) { $0.union(items[$1].box) }
+                // A radical bar spans its radicand's advance box, which can end past the ink (by a
+                // fraction's null delimiter space, say).
+                b.maxX = max(b.maxX, idx.map { items[$0].right }.max() ?? b.maxX)
+                let radicals = idx.map { items[$0] }.filter { $0.char == "√" }
+                return rules.filter { r in
+                    if b.expanded(0.5).contains(r) { return true }
+                    guard r.minY >= b.minY - 0.5, r.maxY <= b.maxY + 0.5 else { return false }
+                    // A nested fraction's bar is as wide as its parts' boxes, past their ink.
+                    if r.minX >= b.minX - 0.25 * S, r.maxX <= b.maxX + 0.25 * S {
+                        let over = idx.filter { items[$0].box.midX > r.minX && items[$0].box.midX < r.maxX }
+                        if over.contains(where: { items[$0].box.minY >= r.midY - 0.3 }) && over.contains(where: { items[$0].box.maxY <= r.midY + 0.3 }) { return true }
+                    }
+                    return r.maxX <= b.maxX + 0.4 * S && radicals.contains { abs($0.box.maxX - r.minX) < 2.2 && abs($0.box.maxY - r.maxY) < 2.2 }
+                }
             }
             let nr = rulesIn(num), dr = rulesIn(den)
             rules.removeAll { x in nr.contains(x) || dr.contains(x) }
@@ -250,9 +266,6 @@ final class MathBuilder {
                 var up = extend(nearestRow(upper, below: false), items, center: op.box.midX, S: S)
                 var lo = extend(nearestRow(lower, below: true), items, center: op.box.midX, S: S)
                 guard !up.isEmpty || !lo.isEmpty else { continue }
-                if ProcessInfo.processInfo.environment["PDF2TEX_DEBUG"] != nil {
-                    FileHandle.standardError.write("limits of \(op.text) at \(op.box.midX.fmt()): lo=\(lo.map { items[$0].text + "@" + items[$0].box.midX.fmt() + "," + items[$0].y.fmt() }) all-below=\(items.filter { $0.box.maxY < op.box.minY }.map { $0.text + "@" + $0.box.midX.fmt() + "," + $0.y.fmt() + " s" + $0.size.fmt() })\n".data(using: .utf8)!)
-                }
                 lo = stackRows(lo, items, below: true, center: op.box.midX, reach: reach, S: S, exclude: i)
                 up = stackRows(up, items, below: false, center: op.box.midX, reach: reach, S: S, exclude: i)
                 let opLatex = op.composite ? op.latex : symbolLatex(op)
@@ -688,7 +701,7 @@ final class MathBuilder {
     /// Space the source must spell out: the gap minus what TeX inserts between the two classes.
     private func explicitSpace(_ gap: Double, prev: AtomClass?, next: AtomClass, S: Double, display: Bool, depth: Int) -> String {
         guard let p = prev else { return "" }
-        let script = depth > 0 && !display
+        let script = S < 0.85 * topSize
         // TeX's spaces between atoms, at their most stretched: a justified line stretches
         // \medmuskip (4mu plus 2mu) and \thickmuskip (5mu plus 5mu), so a wide gap there is not an
         // explicit space.

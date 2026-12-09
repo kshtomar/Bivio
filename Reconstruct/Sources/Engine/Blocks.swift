@@ -72,7 +72,6 @@ extension Reconstructor {
         learnHeadings()
         var flow: [FlowItem] = []
         for page in layout.pages {
-            inline.currentPage = page.index
             extractFootnotes(page)
             var objects: [Element] = []
             objects += detectTables(page)
@@ -82,6 +81,7 @@ extension Reconstructor {
             flow.append(.pageEnd(page.index))
         }
         classify(flow)
+        settleUndecidedDisplays()
         stats["elements"] = elements.count
     }
 
@@ -157,7 +157,9 @@ extension Reconstructor {
 
     func isHeadingCandidate(_ l: TextLine) -> Bool {
         guard l.glyphs.count >= 1, l.glyphs.count < 140 else { return false }
-        let bigger = l.size > 1.12 * m.size
+        // Bold or larger; a numbered line only a little larger counts too (some styles, and fonts
+        // without a bold cut, set headings in regular weight).
+        let bigger = l.size > 1.12 * m.size || (l.size > 1.04 * m.size && headingNumber(l) != nil)
         let bold = boldFraction(l) > 0.85
         guard bigger || bold else { return false }
         if mathFraction(l) > 0.5 { return false }
@@ -213,6 +215,8 @@ extension Reconstructor {
         let below = page.lines.filter { $0.baseline < rule.y && $0.box.minX >= left - 2 && $0.box.maxX <= right + 2 }
             .sorted { $0.baseline > $1.baseline }
         guard !below.isEmpty else { return }
+        footnoteRuleY[page.index] = rule.y
+        footnoteSpan[page.index] = (below.first!.baseline, below.last!.baseline)
         var notes: [(mark: String, lines: [TextLine])] = []
         for l in below {
             let first = l.glyphs.first!

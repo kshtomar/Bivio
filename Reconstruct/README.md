@@ -25,6 +25,8 @@ macros, original labels, custom environments and font files are not recoverable 
 Scans use native Apple Vision OCR. Recognized text and font sizes are approximate; text converted to vector outlines may remain unrecoverable. Gradients, clipping,
 transparency groups, rotated/skewed images and complex layouts can differ substantially.
 
+Spacing tells most of how a passage was typed: TeX sets an equation lower after a blank line, a list further down, a float elsewhere. Where it can't (a tall equation after a long line looks the same with or without a blank line before it), a model of TeX's page builder (`PageBreaks.swift`, with the standard classes' glue and penalties) settles it: the reading under which TeX would break the pages where the original did, when only one does.
+
 Package metadata is optional. The preferred convention is an Info dictionary key
 `BivioPackages` containing comma-separated package names. Existing `Packages`, file-list,
 Keywords/Subject `Packages: ...`, and XMP package fields are also accepted. Simple package options
@@ -33,8 +35,9 @@ preamble. Inference supplies packages needed by recovered structures when metada
 Bivio export currently preserves compiler metadata; it does not invent a complete package list
 for arbitrary TeX macros.
 
-The registered `pdf-import` suite uses the bundled compiler and generated combinations, keeps
-separate development and held-out seeds, and records detailed comparison data in `results.json`.
+The registered suites (`pdf-import`, `pdf-import-varied`, `pdf-import-layout` and five more; see
+`TESTING.md`) compile with the bundled compiler, keep development and held-out seeds apart, and
+record detailed comparison data in `results.json`.
 The older standalone corpus runner remains available for broader cross-engine experiments; its
 historical pass counts are not a substitute for the bundled-compiler tests.
 
