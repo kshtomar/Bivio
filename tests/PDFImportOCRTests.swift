@@ -45,11 +45,19 @@ func runPDFImportOCRTests(_ t: TestReport) throws {
     raster.setFillColor(CGColor(gray: 1, alpha: 1)); raster.fill(CGRect(x: 0, y: 0, width: width, height: height))
     raster.scaleBy(x: 2, y: 2); page.draw(with: .mediaBox, to: raster)
     let image = raster.makeImage()!
+    // The PDF is written in memory and saved once its context is gone: a file consumer may finish
+    // the file only when it is released, after the checks below have read it.
     let scan = t.folder.appendingPathComponent("scan.pdf")
-    let consumer = CGDataConsumer(url: scan as CFURL)!
-    let pdf = CGContext(consumer: consumer, mediaBox: &box, nil)!
-    pdf.beginPDFPage(nil); pdf.draw(image, in: box); pdf.endPDFPage(); pdf.closePDF()
-    t.check(PDFDocument(url: scan)?.page(at: 0)?.numberOfCharacters == 0, "OCR input genuinely has no text layer")
+    let data = NSMutableData()
+    do {
+        let consumer = CGDataConsumer(data: data as CFMutableData)!
+        let pdf = CGContext(consumer: consumer, mediaBox: &box, nil)!
+        pdf.beginPDFPage(nil); pdf.draw(image, in: box); pdf.endPDFPage(); pdf.closePDF()
+    }
+    try (data as Data).write(to: scan, options: .atomic)
+    let scanned = PDFDocument(url: scan)
+    let characters = scanned?.page(at: 0)?.numberOfCharacters
+    t.check(characters == 0, "OCR input genuinely has no text layer (\(scanned == nil ? "the scan didn't open" : "\(characters ?? -1) characters"))")
     let scanDocument = PDFDocument(url: scan)!
     if let nativeImage = PDFOCR.renderForRecognition(scanDocument.page(at: 0)!) {
         try NSBitmapImageRep(cgImage: nativeImage).representation(using: .png, properties: [:])!.write(to: t.folder.appendingPathComponent("native-ocr-input.png"))
