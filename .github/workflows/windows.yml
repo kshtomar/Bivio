@@ -1,0 +1,236 @@
+name: Windows app
+
+on:
+  push:
+    branches: ["**"] # not tags: windows-release.yml builds those, from a commit tested here
+    paths: ["windows/**", "Examples/**", "tests/cache-warmup/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", "Examples/**", "tests/cache-warmup/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Test and build installer (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - name: Reuse Tectonic and its package cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            windows/texcache
+            windows/src-tauri/binaries
+          key: texcache-${{ hashFiles('windows/scripts/prepare-windows.ps1', 'tests/cache-warmup/**', 'Examples/**/*.tex') }}
+      - name: Tectonic and its package cache
+        shell: pwsh
+        run: ./windows/scripts/prepare-windows.ps1
+      - name: Core tests
+        working-directory: windows/core
+        shell: pwsh
+        run: |
+          # A copy, so the tests' downloads don't grow the cache that will ship with the app.
+          Copy-Item -Recurse ..\texcache $env:RUNNER_TEMP\testcache
+          $env:BIVIO_TECTONIC = (Resolve-Path ..\src-tauri\binaries\tectonic-x86_64-pc-windows-msvc.exe).Path
+          $env:BIVIO_TECTONIC_CACHE = "$env:RUNNER_TEMP\testcache"
+          cargo build --example knownfolder
+          cargo test --no-fail-fast -- --nocapture 2>&1 | Tee-Object core-tests.txt
+          if ($LASTEXITCODE -ne 0) { ../scripts/report-failure.ps1 "Core tests" core-tests.txt; exit 1 }
+      - name: Install interface packages
+        working-directory: windows
+        run: npm ci
+      - name: Build the installer
+        working-directory: windows
+        run: npx tauri build
+      - name: Install it and run the app's self-test
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem windows\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Bivio" -Filter *.exe -Recurse | Where-Object { $_.Name -notmatch "uninstall|tectonic" } | Select-Object -First 1
+          Write-Host "Installed: $($exe.FullName)"
+          Get-ChildItem $exe.DirectoryName | Format-Table Name, Length | Out-Host
+          foreach ($f in "Bivio.txt", "Tectonic.txt", "Interface packages.txt", "Rust crates.txt") {
+            if (-not (Test-Path (Join-Path $exe.DirectoryName "licenses\$f"))) { throw "The installer left out licenses\$f" }
+          }
+          $sample = "$env:RUNNER_TEMP\Sample Report"
+          Copy-Item -Recurse "Examples\Sample Report" $sample
+          $report = "$env:RUNNER_TEMP\selftest.json"
+          $env:BIVIO_OPEN = $sample
+          $env:BIVIO_SELFTEST = $report
+          $app = Start-Process $exe.FullName -PassThru
+          $deadline = (Get-Date).AddMinutes(4)
+          while (-not (Test-Path $report) -and (Get-Date) -lt $deadline -and -not $app.HasExited) { Start-Sleep 1 }
+          Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force selftest | Out-Null
+          $bmp.Save("$PWD\selftest\screenshot.png")
+          if (-not (Test-Path $report)) { throw "The app wrote no self-test report (exited: $($app.HasExited))" }
+          Copy-Item $report selftest\
+          Get-Content $report | Out-Host
+          # The app quits a few seconds after its report; the next step needs its pipe free.
+          $app.WaitForExit(30000) | Out-Null
+          if (-not (Get-Content $report | ConvertFrom-Json).ok) { ./windows/scripts/report-failure.ps1 "Self-test" $report; throw "The self-test failed" }
+      - name: Assistant tools through the MCP server
+        shell: pwsh
+        run: |
+          Push-Location MCP
+          npm ci --silent
+          Copy-Item ..\windows\mcp-tuning.json tuning.json
+          Pop-Location
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Bivio" -Filter *.exe -Recurse | Where-Object { $_.Name -notmatch "uninstall|tectonic" } | Select-Object -First 1
+          $sample = "$env:RUNNER_TEMP\Agent Report"
+          Copy-Item -Recurse "Examples\Sample Report" $sample
+          $env:BIVIO_OPEN = $sample
+          $app = Start-Process $exe.FullName -PassThru
+          try {
+            node MCP/tests/windows-smoke.mjs --project $sample 2>&1 | Tee-Object smoke.txt
+            if ($LASTEXITCODE -ne 0) { ./windows/scripts/report-failure.ps1 "Assistant tools" smoke.txt; throw "The assistant smoke test failed" }
+          }
+          finally { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; $app.WaitForExit(15000) | Out-Null }
+      - name: One app at a time
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Bivio" -Filter *.exe -Recurse | Where-Object { $_.Name -notmatch "uninstall|tectonic" } | Select-Object -First 1
+          Copy-Item -Recurse "Examples\Sample Report" "$env:RUNNER_TEMP\First"
+          Copy-Item -Recurse "Examples\Welcome" "$env:RUNNER_TEMP\Second"
+          node MCP/tests/windows-single-instance.mjs $exe.FullName "$env:RUNNER_TEMP\First" "$env:RUNNER_TEMP\Second"
+          if ($LASTEXITCODE -ne 0) { throw "The single-instance test failed" }
+      - if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: selftest
+          path: selftest/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: Bivio-Windows-installer
+          path: windows/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  updates:
+    name: Updating from one version to the next (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - name: Reuse Tectonic and its package cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            windows/texcache
+            windows/src-tauri/binaries
+          key: texcache-${{ hashFiles('windows/scripts/prepare-windows.ps1', 'tests/cache-warmup/**', 'Examples/**/*.tex') }}
+      - name: Tectonic and its package cache
+        shell: pwsh
+        run: ./windows/scripts/prepare-windows.ps1
+      - name: Install interface packages
+        working-directory: windows
+        run: npm ci
+      - name: Update 0.0.1 to 0.0.2, and refuse a mislabelled installer
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File windows/scripts/test-update.ps1 2>&1 | Tee-Object update.txt
+          if ($LASTEXITCODE -ne 0) { ./windows/scripts/report-failure.ps1 "Update" update.txt; exit 1 }
+
+  engines:
+    name: TeX Live and MiKTeX in the sandbox (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [texlive, miktex]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Reuse TeX Live
+        if: matrix.distribution == 'texlive'
+        id: tlcache
+        uses: actions/cache/restore@v4
+        with:
+          path: D:\texlive
+          key: texlive-basic-${{ hashFiles('windows/scripts/install-texlive-ci.ps1') }}
+      - name: TeX Live
+        if: matrix.distribution == 'texlive'
+        id: tlinstall
+        shell: pwsh
+        run: ./windows/scripts/install-texlive-ci.ps1
+      # Saved even when the tests below fail, so the next run doesn't install it again.
+      - name: Keep TeX Live
+        if: matrix.distribution == 'texlive' && steps.tlinstall.outcome == 'success' && steps.tlcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: D:\texlive
+          key: texlive-basic-${{ hashFiles('windows/scripts/install-texlive-ci.ps1') }}
+      - name: MiKTeX
+        if: matrix.distribution == 'miktex'
+        shell: pwsh
+        run: |
+          $bin = "C:\Program Files\MiKTeX\miktex\bin\x64"
+          # MiKTeX's own server, which picks a download mirror, doesn't always answer: name a mirror
+          # (the one TeX Live comes from here), and leave the choice to MiKTeX only if that fails.
+          $mirror = "https://mirrors.mit.edu/CTAN/systems/win32/miktex/tm/packages/"
+          foreach ($try in 1..4) {
+            $from = @(if ($try -le 2) { "--params", "'/Mirror:$mirror'" })
+            choco install miktex.install --no-progress -y @from *>&1 | Tee-Object miktex.txt
+            if ($LASTEXITCODE -eq 0 -and (Test-Path "$bin\initexmf.exe")) { break }
+            if ($try -eq 4) { ./windows/scripts/report-failure.ps1 "Installing MiKTeX" miktex.txt; exit 1 }
+            Start-Sleep -Seconds (30 * $try)
+          }
+          & "$bin\initexmf.exe" --admin --set-config-value "[MPM]AutoInstall=1"
+          & "$bin\mpm.exe" --admin --set-repository=$mirror
+          & "$bin\mpm.exe" --admin --install=geometry --install=amsfonts
+          & "$bin\initexmf.exe" --admin --update-fndb
+          & "$bin\pdflatex.exe" --version | Select-Object -First 1
+          "BIVIO_TEXLIVE_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Core tests with ${{ matrix.distribution }}
+        if: matrix.distribution == 'texlive'
+        working-directory: windows/core
+        run: |
+          cargo build --example knownfolder
+          # The jail tests first: they run the app's one-time "Allow" step for TeX Live, which the
+          # build tests then rely on.
+          cargo test --test jail -- --nocapture --test-threads=1
+          cargo test --test build -- --nocapture
+      # MiKTeX won't run with administrator rights: the tests run as a standard account.
+      - name: Core tests with MiKTeX, as a standard user
+        if: matrix.distribution == 'miktex'
+        working-directory: windows/core
+        shell: pwsh
+        run: |
+          $exe = (cargo test --no-run --test build --message-format=json | ConvertFrom-Json | Where-Object { $_.executable -and $_.target.name -eq "build" }).executable
+          ../scripts/run-as-standard-user.ps1 -Program $exe -Arguments "--nocapture --test-threads=1" -Environment @{ BIVIO_TEXLIVE_BIN = $env:BIVIO_TEXLIVE_BIN; BIVIO_MIKTEX_UNSANDBOXED = "1" }
